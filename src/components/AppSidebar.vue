@@ -1,20 +1,22 @@
 <template>
   <div ref="sidebarRootEl" class="finder-sidebar h-full bg-bg-sidebar flex flex-col overflow-hidden">
+    <!-- macOS 全高侧边栏顶部红绿灯拖拽区（38px，与右侧精简顶栏等高齐平） -->
+    <div class="sidebar-traffic-light-zone h-[38px] flex-shrink-0 app-drag" aria-hidden="true" />
     <div class="finder-sidebar-content flex-1 min-h-0 overflow-y-auto">
     <!-- Devices Section -->
-    <div class="pt-4">
-      <div class="sidebar-section-title mb-2">{{ $t('sidebar.locations') }}</div>
-      <div class="space-y-0.5 px-2">
+    <div class="pt-1.5">
+      <div class="sidebar-section-title mb-1.5">{{ $t('sidebar.locations') }}</div>
+      <div class="space-y-0.5 px-1.5">
         <div
-          v-for="device in devicesStore.devices"
+          v-for="device in locationDevices"
           :key="device.id"
           class="sidebar-item"
           :class="isActiveDevice(device.id) ? 'sidebar-item-active' : 'sidebar-item-inactive'"
           @click="selectDevice(device)"
           @contextmenu.prevent="openSidebarMenuForDevice(device, $event)"
         >
-          <component :is="getDeviceIconComponent(device.type)" class="w-5 h-5 flex-shrink-0 sidebar-icon" />
-          <span class="text-[13px] truncate flex-1 font-medium">{{ device.name }}</span>
+          <component :is="getDeviceIconComponent(device.type)" class="w-[17px] h-[17px] flex-shrink-0 sidebar-icon" />
+          <span class="text-[13px] truncate flex-1 font-normal">{{ device.name }}</span>
           <span
             v-if="device.type !== 'local' && device.status !== 'connected'"
             class="w-2 h-2 rounded-full"
@@ -25,16 +27,16 @@
     </div>
 
     <!-- Add Device（紧凑辅助行：Finder 式组内单行入口，不做大号居中按钮） -->
-    <div class="px-2 pt-1">
+    <div class="px-1.5 pt-0.5">
       <button
         class="sidebar-item sidebar-item-inactive"
         :aria-label="$t('sidebar.addDevice')"
         @click="showAddDeviceMenu = !showAddDeviceMenu"
       >
-        <svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <svg class="w-[17px] h-[17px] flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
         </svg>
-        <span class="text-[13px] truncate font-medium">{{ $t('sidebar.addDevice') }}</span>
+        <span class="text-[13px] truncate font-normal">{{ $t('sidebar.addDevice') }}</span>
       </button>
 
       <!-- Add Device Menu（与导航项同几何的紧凑行） -->
@@ -149,17 +151,31 @@
           </div>
         </div>
 
-        <!-- 设备工具栏:第一项「截图」(Android/OHOS/iOS 通用)，缩进与上方条目文字列对齐 -->
-        <div class="flex items-center gap-1 pl-10 pr-2 py-0.5">
+        <!-- 设备工具栏:「截图」「日志」紧凑轻量条，对齐行内图标文字 -->
+        <div class="flex items-center gap-1 pl-7 pr-2 pb-1 -mt-0.5 opacity-80 hover:opacity-100 transition-opacity">
           <button
-            class="flex items-center gap-1 px-1.5 py-0.5 rounded text-xs text-text-tertiary hover:text-text-primary hover:bg-bg-hover transition-colors disabled:opacity-40 disabled:cursor-default"
+            class="flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] text-text-tertiary hover:text-text-primary hover:bg-bg-hover transition-colors disabled:opacity-35 disabled:cursor-default"
             :disabled="!canScreenshot(device) || deviceScreenshot.isCapturing(device.id)"
             :title="screenshotTooltip(device)"
             :aria-label="$t('sidebar.screenshotAria', { name: device.name })"
             @click.stop="deviceScreenshot.capture({ id: device.id, name: device.name })"
           >
-            <component :is="CameraIcon" class="w-3.5 h-3.5" />
+            <component :is="CameraIcon" class="w-3 h-3" />
             <span>{{ deviceScreenshot.isCapturing(device.id) ? $t('sidebar.screenshotting') : $t('sidebar.screenshot') }}</span>
+          </button>
+          <button
+            v-if="device.type === 'android' || device.type === 'ohos'"
+            class="flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] text-text-tertiary hover:text-text-primary hover:bg-bg-hover transition-colors disabled:opacity-35 disabled:cursor-default"
+            :disabled="!isConnected(device.id) || isCapturingLog(device.id)"
+            :title="isConnected(device.id) ? $t('sidebar.captureLogOf', { name: device.name }) : $t('sidebar.captureLogNeedConnect')"
+            :aria-label="$t('sidebar.captureLogAria', { name: device.name })"
+            data-testid="sidebar-device-log"
+            @click.stop="captureDeviceLog(device)"
+          >
+            <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            </svg>
+            <span>{{ isCapturingLog(device.id) ? $t('sidebar.capturingLog') : $t('sidebar.captureLog') }}</span>
           </button>
         </div>
         </div>
@@ -291,6 +307,8 @@ import { useDevicesStore } from '@/stores/devices'
 import { useTabsStore } from '@/stores/tabs'
 import { useVolumesStore } from '@/stores/volumes'
 import { useFavoritesStore } from '@/stores/favorites'
+import { useFileOperationsStore } from '@/stores/fileOperations'
+import { usePreviewStore } from '@/stores/preview'
 import DeviceDialog from './dialogs/DeviceDialog.vue'
 import FinderContextMenu, { type FinderMenuItem } from './menu/FinderContextMenu.vue'
 import {
@@ -312,6 +330,8 @@ const devicesStore = useDevicesStore()
 const tabsStore = useTabsStore()
 const volumesStore = useVolumesStore()
 const favoritesStore = useFavoritesStore()
+const fileOpsStore = useFileOperationsStore()
+const previewStore = usePreviewStore()
 
 defineProps<{
   theme: 'light' | 'dark'
@@ -330,6 +350,11 @@ const deviceScreenshot = useDeviceScreenshot()
 // Mobile device state
 const mobileScanInProgress = ref(false)
 const mobileDevices = computed(() => devicesStore.detectedMobileDevices)
+// 「位置」组剔除已在「移动设备」列出的手机，消除侧边栏重复条目
+const locationDevices = computed(() => {
+  const mobileIds = new Set(mobileDevices.value.map(d => d.id))
+  return devicesStore.devices.filter(d => !mobileIds.has(d.id))
+})
 const libimobiledeviceInstalled = computed(() => devicesStore.libimobiledeviceInstalled)
 
 const deviceDialog = reactive<{
@@ -609,15 +634,22 @@ async function pairMobileDevice(deviceId: string) {
   pairingDeviceIds.value = [...pairingDeviceIds.value, deviceId]
   try {
     const result = await window.fileman.pairDevice(deviceId)
-    if (!result.success) {
+    if (result.success) {
+      fileOpsStore.pushMessageToast(t('sidebar.pairSuccess'), 'completed')
+    } else {
       console.error('[AppSidebar] 配对失败:', result.error)
-      // 简单反馈:失败时短暂 alert(后续可接 toast)
-      alert(t('sidebar.pairFailed', { reason: result.error || t('sidebar.unknownReason') }))
+      fileOpsStore.pushMessageToast(
+        t('sidebar.pairFailed', { reason: result.error || t('sidebar.unknownReason') }),
+        'failed'
+      )
     }
     // 成功无需手动刷新 —— 扫描器轮询会把设备 pairingStatus 更新为 paired。
   } catch (error) {
     console.error('[AppSidebar] 配对异常:', error)
-    alert(t('sidebar.pairError', { message: error instanceof Error ? error.message : String(error) }))
+    fileOpsStore.pushMessageToast(
+      t('sidebar.pairError', { message: error instanceof Error ? error.message : String(error) }),
+      'failed'
+    )
   } finally {
     pairingDeviceIds.value = pairingDeviceIds.value.filter(id => id !== deviceId)
   }
@@ -644,6 +676,29 @@ function screenshotTooltip(device: DetectedMobileDevice): string {
   if (!isConnected(device.id)) return t('sidebar.screenshotNeedConnect')
   if (device.type === 'ios' && device.pairingStatus !== 'paired') return t('sidebar.screenshotNeedPair')
   return t('sidebar.screenshotOf', { name: device.name })
+}
+
+// ============ 移动设备工具栏:日志抓取（直通内置日志分析器） ============
+const capturingLogDeviceIds = ref<string[]>([])
+function isCapturingLog(deviceId: string): boolean {
+  return capturingLogDeviceIds.value.includes(deviceId)
+}
+
+async function captureDeviceLog(device: DetectedMobileDevice): Promise<void> {
+  if (!isConnected(device.id) || isCapturingLog(device.id)) return
+  capturingLogDeviceIds.value = [...capturingLogDeviceIds.value, device.id]
+  try {
+    const fileInfo = await window.fileman.captureMobileLog(device.id)
+    previewStore.openPreview(fileInfo, 'local')
+  } catch (error) {
+    console.error('[AppSidebar] 抓取设备日志失败:', error)
+    fileOpsStore.pushMessageToast(
+      t('sidebar.captureLogFailed', { message: error instanceof Error ? error.message : String(error) }),
+      'failed'
+    )
+  } finally {
+    capturingLogDeviceIds.value = capturingLogDeviceIds.value.filter(id => id !== device.id)
+  }
 }
 
 /**

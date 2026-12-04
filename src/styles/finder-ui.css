@@ -3,45 +3,43 @@
 
 .finder-shell {
   --finder-canvas: #ffffff;
-  --finder-chrome: rgba(255, 255, 255, 0.76);
-  /* 浮层侧边栏材质（Finder 式高低层级，2026-08-19）：半透明系统灰 + 模糊，
-     配发丝边框与柔和阴影浮于主内容之上，不再画硬分割竖线 */
-  --finder-sidebar: rgba(248, 248, 250, 0.90);
-  --finder-sidebar-border: rgba(0, 0, 0, 0.10);
-  --finder-sidebar-shadow: 0 4px 18px rgba(0, 0, 0, 0.14);
-  --finder-sidebar-hover: rgba(0, 0, 0, 0.06);
-  /* 窗口失焦时的选中底（Finder：灰底蓝字） */
-  --finder-sidebar-inactive-sel: #e5e5e7;
-  --finder-divider: rgba(60, 60, 67, 0.12);
+  --finder-chrome: #f6f6f8;
+  /* 原生全高侧边栏材质（对齐 macOS Sonoma/Sequoia Finder：清透冷灰底，透出原生 vibrancy） */
+  --finder-sidebar: rgba(242, 242, 245, 0.88);
+  --finder-sidebar-border: rgba(0, 0, 0, 0.08);
+  --finder-sidebar-shadow: none;
+  --finder-sidebar-hover: rgba(0, 0, 0, 0.05);
+  /* 侧边栏选中态（Finder 原生配方：柔和浅灰透明底 + 深色加粗字 + 系统蓝图标） */
+  --finder-sidebar-active-bg: rgba(0, 0, 0, 0.085);
+  /* 窗口失焦时的选中底 */
+  --finder-sidebar-inactive-sel: rgba(0, 0, 0, 0.055);
+  --finder-divider: rgba(60, 60, 67, 0.11);
   --finder-label: #1d1d1f;
   --finder-secondary-label: #6e6e73;
-  /* 分组/列头标题：比次级文字略深（≈ rgba(0,0,0,0.62)），小字号 semibold 下仍可读 */
-  --finder-header-label: rgba(0, 0, 0, 0.62);
-  /* 侧边栏导航图标：统一稳定深灰线性（激活态白色），彩色只留给状态点/徽标 */
-  --finder-nav-icon: rgba(60, 60, 67, 0.78);
-  --finder-selection: #0a84ff;
-  --finder-control: rgba(118, 118, 128, 0.10);
-  --finder-control-strong: rgba(118, 118, 128, 0.16);
-  --finder-list-header: rgba(255, 255, 255, 0.92);
-  --finder-zebra: rgba(118, 118, 128, 0.045);
-  --finder-row-hover: rgba(118, 118, 128, 0.09);
-  /* 标签栏（Finder 式重设计）状态 token：hover 浅底 / 按压加深 / 激活微阴影 */
-  --finder-tab-hover: rgba(0, 0, 0, 0.055);
-  --finder-tab-press: rgba(0, 0, 0, 0.085);
-  --finder-tab-active-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
-  /* 原生浮层材质（标签总览等锚定弹层）：高不透明度 + backdrop blur，
-     底层文件列表透过时不可辨认（穿透问题修复，2026-08-18） */
+  /* 分组/列头标题：Finder 11px semibold 次级灰 */
+  --finder-header-label: rgba(60, 60, 67, 0.58);
+  /* 侧边栏导航图标：macOS Finder 经典系统蓝 */
+  --finder-nav-icon: #007aff;
+  --finder-selection: #007aff;
+  --finder-control: rgba(118, 118, 128, 0.09);
+  --finder-control-strong: rgba(118, 118, 128, 0.15);
+  --finder-list-header: #ffffff;
+  --finder-zebra: rgba(0, 0, 0, 0.025);
+  --finder-row-hover: rgba(0, 0, 0, 0.045);
+  /* 标签栏（Finder 式）状态 token */
+  --finder-tab-hover: rgba(0, 0, 0, 0.05);
+  --finder-tab-press: rgba(0, 0, 0, 0.08);
+  --finder-tab-active-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  /* 原生浮层材质 */
   --finder-popover-bg: rgba(248, 248, 250, 0.94);
   --finder-popover-border: rgba(0, 0, 0, 0.12);
   --finder-popover-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
   --finder-popover-hover: rgba(0, 0, 0, 0.06);
   --finder-popover-path: rgba(0, 0, 0, 0.58);
-  /* 工具栏浮动胶囊（Finder 式重设计，2026-08-19）：半透明系统材质 + blur(20px)
-     saturate(160%)、发丝边、柔和投影；控件以独立胶囊浮于透明工具栏条上，
-     不再共享一整条灰色背景。激活/悬停全部用克制浅灰，系统蓝只留给焦点环。 */
-  --finder-capsule-bg: rgba(255, 255, 255, 0.72);
+  /* 工具栏克制胶囊：极轻底色与发丝阴影，贴合 macOS 原生工具栏观感 */
+  --finder-capsule-bg: rgba(255, 255, 255, 0.85);
   --finder-capsule-border: rgba(0, 0, 0, 0.08);
-  --finder-capsule-shadow: 0 3px 12px rgba(0, 0, 0, 0.10);
+  --finder-capsule-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
   --finder-capsule-hover: rgba(0, 0, 0, 0.05);
   --finder-capsule-press: rgba(0, 0, 0, 0.09);
   --finder-capsule-seg-active: rgba(0, 0, 0, 0.08);
@@ -72,24 +70,25 @@
 
 .finder-shell[data-theme='dark'] {
   --finder-canvas: #1e1e20;
-  --finder-chrome: rgba(40, 40, 42, 0.92);
-  /* 浮层侧边栏材质（暗色）：深灰半透明 + 模糊，阴影加深保证在深底可辨 */
-  --finder-sidebar: rgba(34, 34, 38, 0.92);
-  --finder-sidebar-border: rgba(255, 255, 255, 0.10);
-  --finder-sidebar-shadow: 0 4px 18px rgba(0, 0, 0, 0.42);
-  --finder-sidebar-hover: rgba(255, 255, 255, 0.07);
-  --finder-sidebar-inactive-sel: rgba(255, 255, 255, 0.12);
-  --finder-divider: rgba(255, 255, 255, 0.12);
+  --finder-chrome: #262628;
+  /* 全高侧边栏材质（暗色） */
+  --finder-sidebar: rgba(36, 36, 39, 0.90);
+  --finder-sidebar-border: rgba(255, 255, 255, 0.09);
+  --finder-sidebar-shadow: none;
+  --finder-sidebar-hover: rgba(255, 255, 255, 0.06);
+  --finder-sidebar-active-bg: rgba(255, 255, 255, 0.12);
+  --finder-sidebar-inactive-sel: rgba(255, 255, 255, 0.07);
+  --finder-divider: rgba(255, 255, 255, 0.10);
   --finder-label: #f5f5f7;
   --finder-secondary-label: #a1a1a6;
-  --finder-header-label: rgba(255, 255, 255, 0.62);
-  --finder-nav-icon: rgba(235, 235, 245, 0.72);
+  --finder-header-label: rgba(255, 255, 255, 0.50);
+  --finder-nav-icon: #0a84ff;
   --finder-selection: #0a84ff;
-  --finder-control: rgba(118, 118, 128, 0.28);
-  --finder-control-strong: rgba(118, 118, 128, 0.38);
-  --finder-list-header: rgba(40, 40, 42, 0.92);
-  --finder-zebra: rgba(118, 118, 128, 0.06);
-  --finder-row-hover: rgba(118, 118, 128, 0.13);
+  --finder-control: rgba(118, 118, 128, 0.24);
+  --finder-control-strong: rgba(118, 118, 128, 0.34);
+  --finder-list-header: #1e1e20;
+  --finder-zebra: rgba(255, 255, 255, 0.03);
+  --finder-row-hover: rgba(255, 255, 255, 0.06);
   /* 标签栏（Finder 式重设计）状态 token */
   --finder-tab-hover: rgba(255, 255, 255, 0.08);
   --finder-tab-press: rgba(255, 255, 255, 0.11);
@@ -137,172 +136,167 @@
 .finder-shell .text-text-tertiary { color: var(--finder-secondary-label) !important; }
 
 .finder-window-titlebar {
-  height: 48px !important;
-  background: var(--finder-chrome) !important;
+  height: 38px !important;
+  background: var(--finder-canvas) !important;
   border-color: var(--finder-divider) !important;
-  backdrop-filter: saturate(180%) blur(18px);
-  -webkit-backdrop-filter: saturate(180%) blur(18px);
-  /* backdrop-filter 形成层叠上下文：标题栏内的标签栏菜单（右键/总览）要伸出
-     48px 条带覆盖 main 内容，标题栏自身必须压过 main（低于 overlay/modal）。 */
   position: relative;
   z-index: 30;
 }
 
-/* ── 侧边栏浮层卡片（Finder 式高低层级，2026-08-19）──────────────────────────
-   dock 在窗口左/上/下保留 10px 内缩；卡片以半透明材质 + 模糊 + 发丝边框 +
-   柔和阴影浮于主内容之上。与主内容的分割只靠卡片阴影与留白，不画硬竖线。 */
+/* ── 全高原生侧边栏（Finder Full-Height Sidebar）──────────────────────────────
+   贯通窗口顶部与底部，红绿灯落在侧边栏左上角 38px 拖拽区；
+   右侧以 1px 发丝线与主画布自然分隔，去掉浮卡外边距与脏阴影。 */
 .finder-shell .sidebar-dock {
   position: relative;
   flex-shrink: 0;
-  padding: 10px 0 10px 10px;
+  padding: 0;
+  height: 100%;
 }
 
-/* 窄窗降级：dock 转 absolute 浮层覆盖，panes 保持全宽（与任务抽屉 overlay 同语义） */
+/* 窄窗降级：dock 转 absolute 浮层覆盖，panes 保持全宽 */
 .finder-shell .sidebar-dock-overlay {
   position: absolute;
   top: 0;
   bottom: 0;
   left: 0;
   z-index: var(--z-sidebar);
+  box-shadow: 4px 0 20px rgba(0, 0, 0, 0.16);
 }
 
 .finder-shell .finder-sidebar {
   height: 100%;
-  border: 1px solid var(--finder-sidebar-border);
-  border-radius: 14px;
+  border: 0;
+  border-right: 1px solid var(--finder-sidebar-border);
+  border-radius: 0;
   background-color: var(--finder-sidebar) !important;
-  backdrop-filter: saturate(150%) blur(20px);
-  -webkit-backdrop-filter: saturate(150%) blur(20px);
-  box-shadow: var(--finder-sidebar-shadow);
-  /* 内容必须被圆角容器正确裁剪 */
+  backdrop-filter: saturate(160%) blur(24px);
+  -webkit-backdrop-filter: saturate(160%) blur(24px);
+  box-shadow: none;
   overflow: hidden;
 }
 
-/* ── macOS 窗口振动材质（data-vibrancy 由主进程在 darwin 置位）─────────────────
-   侧栏/标题栏透出原生 sidebar 材质（高级感来源）；内容区 bg-bg-primary 保持不透明。
-   renderer-only / e2e 无此属性 → 以下规则全部不命中，界面全不透明（零回归）。
-   原生 vibrancy 已提供模糊/半透明，故移除侧栏自身的 CSS backdrop-filter 避免双重模糊。 */
+/* macOS 窗口振动材质：侧栏透出真实系统 sidebar vibrancy，主内容保持不透明 */
 html[data-vibrancy='sidebar'],
 html[data-vibrancy='sidebar'] body,
 html[data-vibrancy='sidebar'] #app,
 html[data-vibrancy='sidebar'] .finder-shell {
   background: transparent !important;
 }
-html[data-vibrancy='sidebar'] .finder-window-titlebar {
-  background: transparent !important;
-}
 html[data-vibrancy='sidebar'] .finder-sidebar {
-  background-color: transparent !important;
+  background-color: rgba(244, 244, 246, 0.35) !important;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
+html[data-vibrancy='sidebar'] .finder-shell[data-theme='dark'] .finder-sidebar {
+  background-color: rgba(30, 30, 34, 0.35) !important;
+}
 
-/* 分割器：10px 拖拽热区，视觉仅靠卡片右缘 1px 低对比线；
-   hover / 拖拽中给一线轻系统蓝反馈 */
+/* 分割器：6px 隐形拖拽热区叠加在侧边栏右缘，不额外占视觉宽缝 */
 .finder-shell .sidebar-splitter {
   position: relative;
-  width: 10px;
+  width: 1px;
+  margin-left: -1px;
   flex-shrink: 0;
   cursor: col-resize;
   background: transparent;
+  z-index: calc(var(--z-sidebar) + 1);
+}
+
+.finder-shell .sidebar-splitter::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -3px;
+  right: -3px;
 }
 
 .finder-shell .sidebar-splitter::before {
   content: '';
   position: absolute;
-  top: 14px;
-  bottom: 14px;
-  left: 3px;
+  top: 0;
+  bottom: 0;
+  left: 0;
   width: 1px;
-  border-radius: 1px;
-  background: var(--finder-divider);
-  opacity: 0.55;
-  transition: background-color 140ms ease, opacity 140ms ease;
+  background: transparent;
+  transition: background-color 140ms ease;
 }
 
 .finder-shell .sidebar-splitter:hover::before,
 .finder-shell .sidebar-splitter.is-resizing::before {
-  background: color-mix(in srgb, var(--finder-selection) 55%, transparent);
-  opacity: 1;
+  background: color-mix(in srgb, var(--finder-selection) 65%, transparent);
 }
 
 .finder-shell .sidebar-splitter-overlay {
   position: absolute;
   top: 0;
   bottom: 0;
-  z-index: calc(var(--z-sidebar) + 1);
+  z-index: calc(var(--z-sidebar) + 2);
 }
 
 .finder-shell .finder-sidebar .sidebar-item {
-  min-height: 30px;
-  gap: 8px;
-  margin: 1px 8px;
-  padding: 4px 10px;
-  border-radius: 10px;
+  min-height: 28px;
+  gap: 7px;
+  margin: 1px 4px;
+  padding: 3px 8px;
+  border-radius: 6px;
 }
 
-/* 激活选中：系统蓝实底 + 白字白图标（扁平，无渐变无发光） */
+/* 激活选中：macOS Finder 原生浅灰半透明底 + 主标签色文字 + 系统蓝图标 */
 .finder-shell .finder-sidebar .sidebar-item-active {
-  background: var(--finder-selection) !important;
-  color: #fff;
+  background: var(--finder-sidebar-active-bg) !important;
+  color: var(--finder-label);
+  font-weight: 500;
   box-shadow: none;
 }
 
-/* ── 侧边栏文字层级（Finder 式）─────────────────────────────────────────────
-   导航项 13px Medium 主标签色 > 分组标题 12px semibold 头标签色 > 状态文字次级灰。
-   分组间用标题 + 留白分隔，不画 border-t 硬线；标题左缘对齐条目文字列（图标列右侧）。 */
-
+/* 侧边栏分组标题：左对齐（与条目图标左缘对齐，不再 46px 飘向中间） */
 .finder-shell .sidebar-section-title {
-  padding: 0 16px 0 46px;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  color: var(--finder-header-label);
-}
-
-/* 收藏夹平台子分组（Android/iOS…品牌名）：同几何，字号再小一档 */
-.finder-shell .sidebar-subgroup-title {
-  padding: 0 16px 0 46px;
+  padding: 0 12px 0 14px;
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.01em;
   color: var(--finder-header-label);
 }
 
-/* 空收藏提示行：缩进与条目文字列对齐的低层级说明文字 */
+.finder-shell .sidebar-subgroup-title {
+  padding: 0 12px 0 14px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--finder-header-label);
+}
+
 .finder-shell .sidebar-hint {
-  padding: 0 16px 0 46px;
-  font-size: 12px;
+  padding: 0 12px 0 14px;
+  font-size: 11.5px;
   color: var(--finder-secondary-label);
 }
 
-/* 导航图标统一为稳定深灰线性（Finder 侧边栏无彩色导航图标）；
-   !important 压过 markup 的 text-[#xxx] 工具类；激活态白色在后、同权重更高特异性 */
+/* 侧边栏导航图标：macOS Finder 标志性系统蓝（激活态保持系统蓝，不再反转白） */
 .finder-shell .finder-sidebar .sidebar-item > svg {
   color: var(--finder-nav-icon) !important;
 }
 
 .finder-shell .finder-sidebar .sidebar-item-active > svg {
-  color: #fff !important;
+  color: var(--finder-selection) !important;
 }
 
-/* 窗口失焦（App.vue 根节点挂 is-window-inactive）：Finder 语义——选中行退为
-   浅灰底 + 蓝字蓝图标，不再整行系统蓝 */
+/* 窗口失焦：选中底更淡，图标略退为次级灰 */
 .finder-shell.is-window-inactive .finder-sidebar .sidebar-item-active {
   background: var(--finder-sidebar-inactive-sel) !important;
-  color: var(--finder-selection);
+  color: var(--finder-label);
 }
 
 .finder-shell.is-window-inactive .finder-sidebar .sidebar-item-active > svg,
 .finder-shell.is-window-inactive .finder-sidebar .sidebar-item-active .sidebar-icon {
-  color: var(--finder-selection) !important;
+  color: var(--finder-secondary-label) !important;
 }
 
-/* 暗色失焦蓝略提亮，保证在深灰底上可读 */
 .finder-shell[data-theme='dark'].is-window-inactive .finder-sidebar .sidebar-item-active,
 .finder-shell[data-theme='dark'].is-window-inactive .finder-sidebar .sidebar-item-active > svg,
 .finder-shell[data-theme='dark'].is-window-inactive .finder-sidebar .sidebar-item-active .sidebar-icon {
-  color: #7cb4ff !important;
+  color: var(--finder-secondary-label) !important;
 }
 
 /* 导航项 hover：低对比浅灰（不抢激活蓝）；工具钮沿用 --finder-control */
@@ -324,11 +318,11 @@ html[data-vibrancy='sidebar'] .finder-sidebar {
    层级感由胶囊材质 + 阴影承担，不再画连续灰条与竖向分隔线。 */
 .finder-shell .finder-pane-toolbar {
   height: auto !important;
-  min-height: 56px;
-  padding: 10px 14px;
-  gap: 10px;
-  background: transparent !important;
-  border: 0 !important;
+  min-height: 46px;
+  padding: 6px 12px;
+  gap: 8px;
+  background: var(--finder-canvas) !important;
+  border-bottom: 1px solid var(--finder-divider) !important;
 }
 
 /* 浮动胶囊托盘：18px 圆角（36px 高即全圆端）、半透明材质 + blur、发丝边、柔和投影 */
@@ -559,8 +553,8 @@ html[data-vibrancy='sidebar'] .finder-sidebar {
    激活标签的层级感由 .tab-item-active 的材质浮起 + hairline 承担
    （此前此处的 rgba(255,255,255,.82) 是仅浅色态的硬编码，深色下劣化，已删）。 */
 .finder-window-titlebar .finder-tab-strip {
-  height: 44px !important;
-  padding: 6px 0 6px 4px;
+  height: 36px !important;
+  padding: 4px 0 4px 2px;
   border: 0 !important;
   background: transparent !important;
 }
@@ -647,11 +641,10 @@ html[data-vibrancy='sidebar'] .finder-sidebar {
   border-radius: 6px;
 }
 
-/* 文件名（列表/网格/分栏三视图统一）：Finder 列表行主字号 + Medium 视觉重量。
-   颜色由调用方 text-text-primary / 选中白字控制，这里只管字重字号。 */
+/* 文件名（列表/网格/分栏三视图统一）：macOS Finder 标准 13px Regular */
 .finder-shell .finder-name-label {
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 400;
 }
 
 /* 元数据列（修改时间/大小/种类/权限）：保持 12px regular，走次级灰 */
@@ -715,6 +708,16 @@ html[data-vibrancy='sidebar'] .finder-sidebar {
 .finder-shell textarea:focus {
   border-color: var(--finder-selection) !important;
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--finder-selection) 18%, transparent);
+}
+
+/* 搜索框外层 .finder-search-control/.finder-search-capsule 已提供表面材质与焦点环，
+   内部 <input> 须保持完全透明无框，避免嵌套灰矩形和双层焦点环 */
+.finder-shell .finder-search-control input,
+.finder-shell .finder-search-control input:focus {
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
 }
 
 /* 内联 SVG 图标（AppIcon）：currentColor 上色，尺寸 1em（胶囊内 18px 见下）。

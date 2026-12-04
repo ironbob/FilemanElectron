@@ -281,7 +281,8 @@ test('context menus advertise the new shortcuts', async ({ page }) => {
   await page.keyboard.press('Escape')
   await page.locator('[data-file-path="/a.txt"]').click()
   await page.keyboard.press('Meta+c')
-  await page.mouse.click(900, 680, { button: 'right' })
+  // 空白区右键（避开底部 24px 路径栏 + 28px 状态栏）
+  await page.mouse.click(900, 640, { button: 'right' })
   await expect(page.getByRole('menuitem', { name: '全选' })).toBeVisible()
   await expect(page.getByRole('menuitem', { name: '反选' })).toBeVisible()
   await expect(page.getByRole('menuitem', { name: '移动到这里' })).toBeVisible()

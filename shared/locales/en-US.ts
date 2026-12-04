@@ -5,6 +5,13 @@
 import type { MessageSchema } from './zh-CN'
 
 const enUS: MessageSchema = {
+  app: {
+    statusBar: {
+      itemCount: '{count} item | {count} items',
+      selectedOfTotal: '{selected} of {total} selected',
+      selectedOnly: '{selected} selected'
+    }
+  },
   common: {
     ok: 'OK',
     cancel: 'Cancel',
@@ -85,6 +92,7 @@ const enUS: MessageSchema = {
       pin: 'Pin Tab',
       unpin: 'Unpin Tab',
       copyPath: 'Copy Path',
+      openNewWindow: 'Open in New Window',
       resetAlias: 'Restore Default Name'
     }
   },
@@ -118,6 +126,12 @@ const enUS: MessageSchema = {
     screenshot: 'Screenshot',
     screenshotting: 'Capturing…',
     screenshotAria: 'Capture screenshot of {name}',
+    captureLog: 'Logs',
+    capturingLog: 'Capturing…',
+    captureLogAria: 'Capture logs from {name}',
+    captureLogOf: 'Capture logs from {name} and open in Log Analyzer',
+    captureLogNeedConnect: 'Connect the device to capture logs',
+    captureLogFailed: 'Failed to capture device logs: {message}',
     noMobileDevices: 'No mobile devices detected',
     iosSupportTitle: 'iOS Support',
     iosSupportDesc: 'Install libimobiledevice for iOS device support',
@@ -130,6 +144,7 @@ const enUS: MessageSchema = {
     switchToDark: 'Switch to Dark Mode',
     settings: 'Settings',
     connectFailed: 'Cannot connect to {name}: {message}',
+    pairSuccess: 'Device paired successfully',
     pairFailed: 'Pairing failed: {reason}',
     pairError: 'Pairing error: {message}',
     unknownReason: 'unknown reason',
@@ -324,6 +339,7 @@ const enUS: MessageSchema = {
       imageConvert: 'Convert To…',
       videoConvert: 'Convert to MP4…',
       apkInstall: 'Install on Android Device…',
+      hapInstall: 'Install on HarmonyOS Device…',
       apkInstallOnDevice: 'Install on This Device…',
       archiveItem: 'Compress “{name}”',
       archiveMulti: 'Compress {count} Items',
@@ -436,6 +452,8 @@ const enUS: MessageSchema = {
       unauthorizedHint: 'Allow USB debugging on the phone',
       loading: 'Looking for Android devices…',
       noDevices: 'No Android device detected',
+      loadingOhos: 'Looking for HarmonyOS devices…',
+      noOhosDevices: 'No HarmonyOS device detected',
       fixedTarget: 'Will be installed on {device}',
       note: 'Replaces an installed app with the same package name and keeps its data. The package file is never modified.',
       cancel: 'Cancel',
@@ -1440,6 +1458,7 @@ const enUS: MessageSchema = {
       unsupportedFolderDesc: 'Folders can’t be quick looked.',
       itemOfTotal: 'Item {index} of {total}',
       openFullPreview: 'Open in Full Preview',
+      systemQuickLook: 'macOS Quick Look',
       revealInFinder: 'Show in Finder'
     },
     logview: {

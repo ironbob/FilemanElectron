@@ -31,6 +31,7 @@ export const CH = {
     systemProbeClipboardContent: 'system:probeClipboardContent',
     systemReadClipboardData: 'system:readClipboardData',
     // window:
+    windowNew: 'window:new',
     fileInfoWindowOpen: 'window:fileInfo:open',
     fileInfoWindowGetContext: 'window:fileInfo:getContext',
     // shell:
@@ -39,6 +40,7 @@ export const CH = {
     shellOpenWith: 'shell:openWith',
     shellOpenDefault: 'shell:openDefault',
     shellGetOpenWithApps: 'shell:getOpenWithApps',
+    shellQuickLook: 'shell:quickLook',
     // git (只读徽标):
     gitStatus: 'git:status',
     // checksum (哈希校验):
@@ -129,6 +131,7 @@ export const CH = {
     mobileCheckLibimobiledevice: 'mobile:checkLibimobiledevice',
     mobileCaptureScreenshot: 'mobile:captureScreenshot',
     mobileCaptureScreen: 'mobile:captureScreen',
+    mobileCaptureLog: 'mobile:captureLog',
     // thumbnail:
     thumbnailGet: 'thumbnail:get',
     thumbnailClearCache: 'thumbnail:clearCache',
@@ -141,8 +144,9 @@ export const CH = {
     imageEditBatchCancel: 'image:editBatchCancel',
     imageConvert: 'image:convert',
     videoConvert: 'video:convert',
-    // apk（APK 安装 / 包信息）:
+    // apk/hap（应用安装 / 包信息）:
     apkInstallTargets: 'apk:installTargets',
+    hapInstallTargets: 'hap:installTargets',
     apkInstall: 'apk:install',
     apkInfo: 'apk:info',
     // volumes:

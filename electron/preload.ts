@@ -76,6 +76,8 @@ const filemanAPI = {
     ipcRenderer.invoke(CH.invoke.systemReadClipboardData),
 
   // ============ Windows ============
+  openNewWindow: (initialLocation?: { deviceId?: string; path?: string }): Promise<void> =>
+    ipcRenderer.invoke(CH.invoke.windowNew, initialLocation),
   openFileInfoWindow: (context: FileInfoWindowContext): Promise<void> =>
     ipcRenderer.invoke(CH.invoke.fileInfoWindowOpen, context),
   getFileInfoWindowContext: (): Promise<FileInfoWindowContext> =>
@@ -138,6 +140,8 @@ const filemanAPI = {
   // ============ APK 安装（安装 Sheet 目标列表 / app-install 任务 / 包信息） ============
   apkInstallTargets: (): Promise<AndroidInstallTarget[]> =>
     ipcRenderer.invoke(CH.invoke.apkInstallTargets),
+  hapInstallTargets: (): Promise<AndroidInstallTarget[]> =>
+    ipcRenderer.invoke(CH.invoke.hapInstallTargets),
   createAppInstall: (sourceDeviceId: string, sourcePaths: string[], targetDeviceId: string): Promise<FileOperationTask> =>
     ipcRenderer.invoke(CH.invoke.apkInstall, sourceDeviceId, [...sourcePaths], targetDeviceId, { kind: 'apk' }),
   /** 本机 APK 的包信息；非本机返回 null。 */
@@ -301,6 +305,8 @@ const filemanAPI = {
     ipcRenderer.invoke(CH.invoke.shellGetOpenWithApps, targetPath),
   openDefault: (path: string): Promise<void> =>
     ipcRenderer.invoke(CH.invoke.shellOpenDefault, path),
+  quickLookNative: (path: string): Promise<boolean> =>
+    ipcRenderer.invoke(CH.invoke.shellQuickLook, path),
 
 
   // ============ File Operations ============
@@ -344,6 +350,9 @@ const filemanAPI = {
   // 截屏到内存(先展示、后保存):返回 base64 + mime,不落盘。
   captureMobileScreen: (deviceId: string): Promise<{ base64: string; mime: 'image/png' | 'image/jpeg' }> =>
     ipcRenderer.invoke(CH.invoke.mobileCaptureScreen, deviceId),
+  // 抓取 Android(logcat) / 鸿蒙(hilog) 设备日志快照到临时 .log 文件，直通内置日志分析器
+  captureMobileLog: (deviceId: string, options?: { maxLines?: number }): Promise<FileInfo> =>
+    ipcRenderer.invoke(CH.invoke.mobileCaptureLog, deviceId, options),
   // 原生「另存为」对话框;取消返回 null。
   showSaveFileDialog: (options: { defaultPath?: string; filters?: Array<{ name: string; extensions: string[] }> }): Promise<string | null> =>
     ipcRenderer.invoke(CH.invoke.systemSaveFileDialog, options),

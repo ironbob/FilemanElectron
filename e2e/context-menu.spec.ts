@@ -146,9 +146,9 @@ test('three-column anatomy: icon column on every item, shortcut column present',
 // ↓ 环绕导航必达目标项：初始高亮受打开几何/hover/异步回填影响（菜单增项会
 // 改变静止光标的命中项），不假设 null 起步，循环 ↓ 直到命中再做相对步移断言
 async function arrowDownUntil(page: import('@playwright/test').Page, label: string) {
+  const hl = page.locator('.context-menu > .context-menu-item.highlighted > .menu-label')
   for (let i = 0; i < 24; i++) {
-    const cur = await page.locator('.context-menu > .context-menu-item.highlighted > .menu-label')
-      .textContent().catch(() => null)
+    const cur = (await hl.count()) > 0 ? await hl.first().textContent().catch(() => null) : null
     if (cur === label) return
     await page.keyboard.press('ArrowDown')
   }
@@ -208,7 +208,8 @@ test('mouse: clicking blank area closes the menu', async ({ page }) => {
 // 两者都必须完整落在视口内（8px 安全边距），不再被窗口底边裁掉
 test('menu opened near viewport bottom stays fully visible (root + submenu clamp)', async ({ page }) => {
   // 空白区右键在视口右下角（720 高视口的 y=680）：菜单高度 > 剩余空间必然上翻
-  await page.mouse.click(900, 680, { button: 'right' })
+  // 视口底缘附近右键（预留底部路径栏 24px + 状态栏 28px，落在文件区底缘 y=640）
+  await page.mouse.click(900, 640, { button: 'right' })
   const menu = page.locator('.context-menu')
   await expect(menu).toBeVisible()
   await expect.poll(async () => {

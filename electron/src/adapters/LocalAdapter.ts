@@ -1,11 +1,17 @@
 import fs from 'fs-extra'
 import path from 'path'
 import os from 'os'
+import { execFile } from 'child_process'
+import { promisify } from 'util'
 import type { Readable, Writable } from 'stream'
 import type { FileInfo, FileStats, IFileSystemAdapter, SearchQuery } from './types'
 import { LOCAL_CAPABILITIES, type DeviceCapabilities } from './capabilities'
+import { buildSpotlightQuery } from './spotlightQuery'
 
+const execFileAsync = promisify(execFile)
 const LIST_STAT_CONCURRENCY = 32
+const SPOTLIGHT_MAX_RESULTS = 500
+const SPOTLIGHT_TIMEOUT_MS = 4000
 
 export class LocalAdapter implements IFileSystemAdapter {
   readonly type = 'local'
@@ -150,15 +156,25 @@ export class LocalAdapter implements IFileSystemAdapter {
   }
 
   async search(dirPath: string, query: SearchQuery): Promise<FileInfo[]> {
+    // macOS 优先走 Spotlight (mdfind -onlyin) 毫秒级检索；若未建索引/超时/返回空则优雅回退递归扫描
+    if (process.platform === 'darwin') {
+      const spotlightResults = await this.searchWithSpotlight(dirPath, query)
+      if (spotlightResults && spotlightResults.length > 0) {
+        return spotlightResults
+      }
+    }
+
     const results: FileInfo[] = []
     const pattern = query.pattern.toLowerCase()
     const fileTypes = query.fileTypes || []
 
-    async function searchRecursive(currentPath: string): Promise<void> {
+    const searchRecursive = async (currentPath: string): Promise<void> => {
+      if (results.length >= SPOTLIGHT_MAX_RESULTS) return
       try {
         const entries = await fs.readdir(currentPath, { withFileTypes: true })
 
         for (const entry of entries) {
+          if (results.length >= SPOTLIGHT_MAX_RESULTS) return
           const fullPath = path.join(currentPath, entry.name)
 
           // Check if name matches pattern
@@ -197,8 +213,54 @@ export class LocalAdapter implements IFileSystemAdapter {
       }
     }
 
-    await searchRecursive.call(this, dirPath)
+    await searchRecursive(dirPath)
     return results
+  }
+
+  private async searchWithSpotlight(dirPath: string, query: SearchQuery): Promise<FileInfo[] | null> {
+    const predicate = buildSpotlightQuery(query.pattern, query.fileTypes)
+    if (!predicate) return null
+    try {
+      const { stdout } = await execFileAsync('mdfind', ['-onlyin', dirPath, predicate], {
+        timeout: SPOTLIGHT_TIMEOUT_MS,
+        maxBuffer: 8 * 1024 * 1024
+      })
+      const lines = stdout
+        .split('\n')
+        .map(line => line.trim())
+        .filter(line => line.length > 0 && line !== dirPath)
+        .slice(0, SPOTLIGHT_MAX_RESULTS)
+
+      if (lines.length === 0) return []
+
+      const results: FileInfo[] = []
+      await Promise.all(lines.map(async (fullPath) => {
+        try {
+          const stats = await fs.lstat(fullPath)
+          const name = path.basename(fullPath)
+          const isDir = stats.isDirectory()
+          const isFile = stats.isFile()
+          const ext = isFile ? path.extname(name).toLowerCase() : undefined
+          results.push({
+            name,
+            path: fullPath,
+            isDirectory: isDir,
+            isFile,
+            size: stats.size,
+            modifiedTime: stats.mtime.toISOString(),
+            createdTime: stats.birthtime.toISOString(),
+            extension: ext,
+            mode: stats.mode,
+            isSymlink: stats.isSymbolicLink()
+          })
+        } catch {
+          // Spotlight 索引可能短暂滞后于已删除条目，静默跳过
+        }
+      }))
+      return results
+    } catch {
+      return null
+    }
   }
 
   private matchWildcard(name: string, pattern: string): boolean {

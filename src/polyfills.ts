@@ -1,17 +1,9 @@
 /**
- * Polyfills for APIs used by pdfjs-dist v5 that are not yet available in
- * Electron 29 (Chromium 122). pdfjs v5 targets Chrome 130+ features.
+ * Polyfills for ES2025+ APIs used by pdfjs-dist v5 that are not yet available in
+ * Electron 35 (Chromium 134). Promise.try is native in Chromium 134+.
  */
 
-// Promise.try — pdfjs calls Promise.try(handler, data) to dispatch message actions.
-// Args must be forwarded; the original polyfill dropped them causing docParams=undefined.
-if (typeof (Promise as any).try !== 'function') {
-  ;(Promise as any).try = function <T>(fn: (...a: any[]) => T | PromiseLike<T>, ...args: any[]): Promise<T> {
-    return new Promise<T>((resolve) => resolve(fn(...args)))
-  }
-}
-
-// Uint8Array.prototype.toHex — Chrome 130, used for PDF fingerprints.
+// Uint8Array.prototype.toHex — Chrome 140+, used for PDF fingerprints.
 if (typeof Uint8Array.prototype.toHex !== 'function') {
   Object.defineProperty(Uint8Array.prototype, 'toHex', {
     value(this: Uint8Array): string {

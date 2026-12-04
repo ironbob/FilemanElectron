@@ -6,6 +6,7 @@ import type { SevenZipService } from './SevenZipService'
 import type { ImageEditService } from './ImageEditService'
 import type { VideoConvertService } from './VideoConvertService'
 import type { ApkInstallService } from './ApkInstallService'
+import type { HapInstallService } from './HapInstallService'
 import type { AppInstallSpec, ImageConvertSpec, VideoConvertSpec } from '@shared/types'
 import { toTaskBytes } from './support/videoConvert'
 import { CH } from '../ipc/channels'
@@ -206,6 +207,7 @@ export class FileOperationManager {
   private queuePaused = false
   private adapters: Map<string, IFileSystemAdapter> = new Map()
   private mainWindow: BrowserWindow | null = null
+  private eventBroadcaster: ((channel: string, payload: unknown) => void) | null = null
   private maxHistorySize = 100
   private lastProgressNotifyAt = 0
   private completionWaiters = new Map<string, (task: FileOperationTask) => void>()
@@ -219,6 +221,8 @@ export class FileOperationManager {
   private videoConvertService: VideoConvertService | null = null
   /** APK 安装执行器（组合根注入；app-install 任务的 adb 推送与 pm install 在 ApkInstallService）。 */
   private apkInstallService: ApkInstallService | null = null
+  /** 鸿蒙 HAP 安装执行器（组合根注入；目标为 ohos:* 时由 HapInstallService 执行）。 */
+  private hapInstallService: HapInstallService | null = null
   /** 当前任务的中止信号：cancel() 之外把取消即时送到子进程执行器（kill ffmpeg）。 */
   private cancelController: AbortController = new AbortController()
 
@@ -232,6 +236,10 @@ export class FileOperationManager {
 
   setMainWindow(window: BrowserWindow): void {
     this.mainWindow = window
+  }
+
+  setEventBroadcaster(broadcaster: (channel: string, payload: unknown) => void): void {
+    this.eventBroadcaster = broadcaster
   }
 
   setArchiveService(archiveService: ArchiveService): void {
@@ -254,13 +262,25 @@ export class FileOperationManager {
     this.apkInstallService = apkInstallService
   }
 
+  setHapInstallService(hapInstallService: HapInstallService): void {
+    this.hapInstallService = hapInstallService
+  }
+
   private notifyTaskUpdate(task: TransferTask): void {
+    if (this.eventBroadcaster) {
+      this.eventBroadcaster(CH.push.fileOperationUpdated, task)
+      return
+    }
     if (this.mainWindow && !this.mainWindow.isDestroyed()) {
       this.mainWindow.webContents.send(CH.push.fileOperationUpdated, task)
     }
   }
 
   private notifyTaskAdded(task: TransferTask): void {
+    if (this.eventBroadcaster) {
+      this.eventBroadcaster(CH.push.fileOperationAdded, task)
+      return
+    }
     if (this.mainWindow && !this.mainWindow.isDestroyed()) {
       this.mainWindow.webContents.send(CH.push.fileOperationAdded, task)
     }
@@ -406,6 +426,10 @@ export class FileOperationManager {
         const dst = await this.resolveTargetPath(target, joinPosix(targetPath, name), task.conflictStrategy ?? 'skip')
         task.setCurrentFile(name, 0)
         this.notifyTaskUpdate(task)
+        if (!dst) {
+          task.recordItem({ sourcePath, status: 'skipped' })
+          continue
+        }
         const item: FileOperationItemResult = { sourcePath, targetPath: dst, status: 'success' }
         try {
           if (await target.exists(dst) && task.conflictStrategy === 'overwrite') await target.delete(dst)
@@ -926,8 +950,10 @@ export class FileOperationManager {
    * 失败记录后继续（R6）；取消经 cancelController 终止推送后 return；源 APK 只读（R7）。
    */
   private async executeAppInstall(task: TransferTask): Promise<void> {
-    if (!this.apkInstallService) throw new Error('ApkInstallService not configured')
     if (!task.appInstall || !task.targetDeviceId) throw new Error('Invalid app-install parameters')
+    const isOhosTarget = task.targetDeviceId.startsWith('ohos:')
+    if (isOhosTarget && !this.hapInstallService) throw new Error('HapInstallService not configured')
+    if (!isOhosTarget && !this.apkInstallService) throw new Error('ApkInstallService not configured')
     const source = this.adapters.get(task.sourceDeviceId)
     if (!source) throw new Error(`Adapter not found: ${task.sourceDeviceId}`)
 
@@ -955,20 +981,26 @@ export class FileOperationManager {
         task.addBytes(current - lastTaskBytes)
         lastTaskBytes = current
         this.updateSpeed(task, 0, task.startedAt ?? task.createdAt)
-        // 满格是推送阶段的最后一个进度点，其后设备端安装不再产生进度：节流会吞掉这次
-        // 更新且无人补推，界面就会卡在半截直到安装结束，故满格时立即推送
         this.notifyProgress(task, fraction >= 1)
       }
 
       const result: FileOperationItemResult = { sourcePath, status: 'success' }
       try {
-        await this.apkInstallService.install(
-          { sourceDeviceId: task.sourceDeviceId, sourcePath, targetDeviceId: task.targetDeviceId },
-          {
-            onProgress: (bytes, total) => emit(total > 0 ? bytes / total : 0),
-            signal: this.cancelController.signal
-          }
-        )
+        if (isOhosTarget) {
+          await this.hapInstallService!.install({
+            sourceDeviceId: task.sourceDeviceId,
+            sourcePath,
+            targetDeviceId: task.targetDeviceId
+          })
+        } else {
+          await this.apkInstallService!.install(
+            { sourceDeviceId: task.sourceDeviceId, sourcePath, targetDeviceId: task.targetDeviceId },
+            {
+              onProgress: (bytes, total) => emit(total > 0 ? bytes / total : 0),
+              signal: this.cancelController.signal
+            }
+          )
+        }
         emit(1)
         result.bytesProcessed = sizes[index]
       } catch (error) {

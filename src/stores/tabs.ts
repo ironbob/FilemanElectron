@@ -35,13 +35,31 @@ function getPathDisplayName(path: string): string {
   return parts.length > 0 ? parts[parts.length - 1] : 'Root'
 }
 
-function createDefaultTab(homePath: string = defaultHomePath): Tab {
-  const pane = createDefaultPane(homePath)
+function createDefaultTab(homePath: string = defaultHomePath, deviceId: string = 'local'): Tab {
+  const pane = createDefaultPane(homePath, deviceId)
   return {
     id: generateId(),
     title: getPathDisplayName(homePath),
     panes: [pane],
     activePaneId: pane.id
+  }
+}
+
+interface WindowBootstrapParams {
+  isSecondaryWindow: boolean
+  deviceId: string | null
+  path: string | null
+}
+
+function readWindowBootstrapParams(): WindowBootstrapParams {
+  if (typeof window === 'undefined') {
+    return { isSecondaryWindow: false, deviceId: null, path: null }
+  }
+  const params = new URLSearchParams(window.location.search)
+  return {
+    isSecondaryWindow: params.has('window'),
+    deviceId: params.get('deviceId'),
+    path: params.get('path')
   }
 }
 
@@ -114,9 +132,15 @@ function loadFromStorage(): PersistedTabState | null {
 }
 
 export const useTabsStore = defineStore('tabs', () => {
-  const persistedState = loadFromStorage()
-  
-  const tabs = ref<Tab[]>(persistedState?.tabs || [createDefaultTab()])
+  const bootstrap = readWindowBootstrapParams()
+  // 副窗口不读写主窗口的持久化标签状态，避免多窗相互覆盖 localStorage；
+  // 若 URL 携带 deviceId/path（如「在新窗口中打开」），直接定位到该目录。
+  const persistedState = bootstrap.isSecondaryWindow ? null : loadFromStorage()
+  const initialTabs = persistedState?.tabs?.length
+    ? persistedState.tabs
+    : [createDefaultTab(bootstrap.path || defaultHomePath, bootstrap.deviceId || 'local')]
+
+  const tabs = ref<Tab[]>(initialTabs)
   const activeTabId = ref(persistedState?.activeTabId || tabs.value[0].id)
   let skipNextPersistenceForSelection = false
 
@@ -130,6 +154,7 @@ export const useTabsStore = defineStore('tabs', () => {
   watch(
     [tabs, activeTabId],
     () => {
+      if (bootstrap.isSecondaryWindow) return
       if (skipNextPersistenceForSelection) {
         skipNextPersistenceForSelection = false
         return
@@ -168,6 +193,16 @@ export const useTabsStore = defineStore('tabs', () => {
   // 与 tabOrigins 同款非响应式 Map：滚动写入不进 tabs ref，避免触发深 watch 的
   // localStorage 序列化（同 selectedFiles 的高频状态约定）。
   const paneScrollTops = new Map<string, number>()
+
+  // 面板当前目录条目数（供底部 Finder 状态栏展示「N 个项目」，不进持久化）
+  const paneItemCounts = ref<Record<string, number>>({})
+  function setPaneItemCount(paneId: string, count: number): void {
+    if (paneItemCounts.value[paneId] === count) return
+    paneItemCounts.value = { ...paneItemCounts.value, [paneId]: count }
+  }
+  function getPaneItemCount(paneId: string): number | undefined {
+    return paneItemCounts.value[paneId]
+  }
 
   function savePaneScroll(paneId: string, top: number): void {
     paneScrollTops.set(paneId, top)
@@ -685,6 +720,8 @@ export const useTabsStore = defineStore('tabs', () => {
     retargetTabOrigin,
     savePaneScroll,
     getPaneScroll,
+    setPaneItemCount,
+    getPaneItemCount,
     resetPaneScroll,
     forgetPaneScroll,
     closeTab,

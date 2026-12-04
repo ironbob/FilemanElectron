@@ -9,6 +9,13 @@
  * - 键名规范：英文 camelCase 命名意图（不是英文文案），嵌套 ≤3 层。
  */
 const zhCN = {
+  app: {
+    statusBar: {
+      itemCount: '{count} 个项目',
+      selectedOfTotal: '已选 {selected} 项，共 {total} 个项目',
+      selectedOnly: '已选 {selected} 项'
+    }
+  },
   common: {
     ok: '好',
     cancel: '取消',
@@ -91,6 +98,7 @@ const zhCN = {
       pin: '固定标签',
       unpin: '取消固定',
       copyPath: '复制路径',
+      openNewWindow: '在新窗口中打开',
       resetAlias: '还原默认名称'
     }
   },
@@ -124,6 +132,12 @@ const zhCN = {
     screenshot: '截图',
     screenshotting: '截图中…',
     screenshotAria: '截取 {name} 屏幕截图',
+    captureLog: '日志',
+    capturingLog: '抓取中…',
+    captureLogAria: '抓取 {name} 设备日志',
+    captureLogOf: '抓取 {name} 日志并在日志分析器中打开',
+    captureLogNeedConnect: '连接设备后可抓取日志',
+    captureLogFailed: '抓取设备日志失败：{message}',
     noMobileDevices: '未检测到移动设备',
     iosSupportTitle: 'iOS 支持',
     iosSupportDesc: '安装 libimobiledevice 以支持 iOS 设备',
@@ -136,6 +150,7 @@ const zhCN = {
     switchToDark: '切换到深色模式',
     settings: '设置',
     connectFailed: '无法连接 {name}: {message}',
+    pairSuccess: '设备配对成功',
     pairFailed: '配对失败:{reason}',
     pairError: '配对异常:{message}',
     unknownReason: '未知原因',
@@ -330,6 +345,7 @@ const zhCN = {
       imageConvert: '转换为…',
       videoConvert: '转换为 MP4…',
       apkInstall: '安装到 Android 设备…',
+      hapInstall: '安装到鸿蒙设备…',
       apkInstallOnDevice: '安装到此设备…',
       archiveItem: '压缩“{name}”',
       archiveMulti: '压缩 {count} 个项目',
@@ -442,6 +458,8 @@ const zhCN = {
       unauthorizedHint: '请在手机上允许 USB 调试',
       loading: '正在检测 Android 设备…',
       noDevices: '未检测到 Android 设备',
+      loadingOhos: '正在检测鸿蒙设备…',
+      noOhosDevices: '未检测到鸿蒙设备',
       fixedTarget: '将安装到 {device}',
       note: '将覆盖已安装的同名应用并保留其数据；原安装包不会被修改。',
       cancel: '取消',
@@ -1454,6 +1472,7 @@ const zhCN = {
       unsupportedFolderDesc: '文件夹暂不支持快速预览。',
       itemOfTotal: '第 {index} 项，共 {total} 项',
       openFullPreview: '在完整预览中打开',
+      systemQuickLook: '系统快速查看',
       revealInFinder: '在 Finder 中显示'
     },
     logview: {

@@ -12,7 +12,7 @@ import FinderContextMenu, { type FinderMenuItem } from '@/components/menu/Finder
 import { useI18n } from 'vue-i18n'
 
 export type TabContextMenuAction =
-  | 'close' | 'closeOthers' | 'closeRight' | 'togglePin' | 'copyPath' | 'resetAlias'
+  | 'close' | 'closeOthers' | 'closeRight' | 'togglePin' | 'copyPath' | 'openNewWindow' | 'resetAlias'
 
 const props = defineProps<{
   tab: Tab
@@ -42,6 +42,9 @@ const items = computed<FinderMenuItem[]>(() => {
     { label: '---', action: '__divider__' },
     { label: t('tabs.menu.copyPath'), action: 'copyPath', shortcut: '⇧⌘C' }
   ]
+  if (props.tab.panes.length > 0) {
+    list.push({ label: t('tabs.menu.openNewWindow'), action: 'openNewWindow', shortcut: '⌘N' })
+  }
   if (props.tab.titleAlias) {
     list.push({ label: t('tabs.menu.resetAlias'), action: 'resetAlias' })
   }

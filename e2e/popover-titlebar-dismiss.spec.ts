@@ -98,11 +98,10 @@ function dragState(page: Page) {
   }))
 }
 
-/** 点标题栏空白（红绿灯保留区上方，落在 app-drag 的标题栏根上；该处无交互元素）。 */
+/** 点标题栏空白（全高侧边栏后红绿灯位于侧栏顶部，点标题栏中段空白 app-drag 区）。 */
 async function clickTitlebarBlank(page: Page) {
   const box = await page.locator('.finder-window-titlebar').boundingBox()
-  // 红绿灯保留区中点（w-16=64px）：空 div 高度为 0，点击落在标题栏根本体
-  await page.mouse.click(box!.x + 32, box!.y + box!.height / 2)
+  await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2)
 }
 
 test('初始无挂起，历史目录弹层点标题栏关闭并还原拖拽区', async ({ page }) => {

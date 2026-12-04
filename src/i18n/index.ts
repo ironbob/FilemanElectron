@@ -23,13 +23,20 @@ export const LOCALE_STORAGE_KEY = 'locale'
  * src/main.ts 挂载前无异步阶段，必须同步求值避免闪错语言。
  */
 function resolveInitialLocale(): AppLocale {
-  const saved = localStorage.getItem(LOCALE_STORAGE_KEY)
-  if (isAppLocale(saved)) return saved
-  return navigator.language?.toLowerCase().startsWith('en') ? 'en-US' : DEFAULT_LOCALE
+  if (typeof localStorage !== 'undefined') {
+    const saved = localStorage.getItem(LOCALE_STORAGE_KEY)
+    if (isAppLocale(saved)) return saved
+  }
+  if (typeof navigator !== 'undefined') {
+    return navigator.language?.toLowerCase().startsWith('en') ? 'en-US' : DEFAULT_LOCALE
+  }
+  return DEFAULT_LOCALE
 }
 
 const initialLocale = resolveInitialLocale()
-document.documentElement.lang = initialLocale
+if (typeof document !== 'undefined') {
+  document.documentElement.lang = initialLocale
+}
 
 // 不使用 vue-i18n 的元组泛型重载：该形态会把 locale 收窄成字面量类型（非 ref），
 // 与 vue-tsc 2.0.6 不合。词表形状由 en-US: MessageSchema 静态保证，与此处无关。

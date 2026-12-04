@@ -217,8 +217,9 @@ test('dirty text preview shows dot and guard strip, discard closes', async ({ pa
   }
   await setup(page, { tabs: [browseTab('t1', '/a'), previewTab], activeTabId: 'tp' })
 
-  // Monaco 就绪后在编辑器里输入 → isModified → 圆点
+  // 文本预览默认只读，先切入编辑态再在 Monaco 中输入 → isModified → 圆点
   await expect(page.locator('.monaco-editor')).toBeVisible()
+  await page.locator('[data-testid="text-edit-toggle"]').click()
   await page.locator('.monaco-editor .view-lines').click()
   await page.keyboard.press('End')
   await page.keyboard.type('x')

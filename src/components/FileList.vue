@@ -53,17 +53,56 @@
     <!-- List View -->
     <template v-else-if="viewMode === 'list'">
       <!-- Header 固定在顶部，不随列表滚动 -->
-      <!-- 表头与列表行共用同一套列宽（w-6 / flex-1 / w-40 / w-20 / w-24 / w-28）：
-           固定列 shrink-0、名称列 min-w-0 truncate，窄面板时只有名称列收窄，两侧不错位 -->
-      <div class="finder-list-header flex-shrink-0 flex items-center gap-2 px-4 bg-bg-secondary border-b border-border text-xs font-medium text-text-tertiary">
-        <span class="w-6 shrink-0"></span>
-        <button class="flex-1 min-w-0 truncate text-left hover:text-text-primary" @click="toggleSort('name')">{{ $t('fileList.columns.name') }} {{ sortIndicator('name') }}</button>
-        <button class="w-40 shrink-0 truncate text-left hover:text-text-primary" @click="toggleSort('modifiedTime')">{{ $t('fileList.columns.dateModified') }} {{ sortIndicator('modifiedTime') }}</button>
-        <button class="w-20 shrink-0 truncate text-right hover:text-text-primary" @click="toggleSort('size')">{{ $t('fileList.columns.size') }} {{ sortIndicator('size') }}</button>
-        <span class="w-24 shrink-0 truncate text-left">{{ $t('fileList.columns.kind') }}</span>
-        <span v-if="showPermissions" class="w-28 shrink-0 truncate text-left">{{ $t('fileList.columns.permissions') }}</span>
-        <!-- 与行尾 finder-rubber-tail 同宽的占位：行内留白会挤占名称列宽度，
-             表头不预留同样空间的话，日期/大小/种类列会整体右偏一截 -->
+      <!-- 表头与列表行共用同一套动态列宽（gap-4 与发丝分割线对齐 macOS Finder 列表视图） -->
+      <div class="finder-list-header flex-shrink-0 flex items-center gap-4 px-5 bg-bg-secondary border-b border-border text-[11px] font-medium text-text-tertiary">
+        <span class="w-5 shrink-0"></span>
+        <button class="flex-1 min-w-0 truncate text-left hover:text-text-primary flex items-center gap-1" @click="toggleSort('name')">
+          <span>{{ $t('fileList.columns.name') }}</span>
+          <span v-if="sortIndicator('name')" class="text-[10px] opacity-75">{{ sortIndicator('name') }}</span>
+        </button>
+        <div class="finder-col-header relative shrink-0 flex items-center" :style="{ width: colWidths.modified + 'px' }">
+          <button class="flex-1 min-w-0 truncate text-left hover:text-text-primary pr-2 flex items-center gap-1" @click="toggleSort('modifiedTime')">
+            <span>{{ $t('fileList.columns.dateModified') }}</span>
+            <span v-if="sortIndicator('modifiedTime')" class="text-[10px] opacity-75">{{ sortIndicator('modifiedTime') }}</span>
+          </button>
+          <span
+            class="col-resize-handle"
+            data-testid="col-resize-modified"
+            @mousedown="startColResize('modified', $event)"
+            @dblclick.stop="resetColWidth('modified')"
+          />
+        </div>
+        <div class="finder-col-header relative shrink-0 flex items-center" :style="{ width: colWidths.size + 'px' }">
+          <button class="flex-1 min-w-0 truncate text-right hover:text-text-primary pr-2 flex items-center justify-end gap-1" @click="toggleSort('size')">
+            <span>{{ $t('fileList.columns.size') }}</span>
+            <span v-if="sortIndicator('size')" class="text-[10px] opacity-75">{{ sortIndicator('size') }}</span>
+          </button>
+          <span
+            class="col-resize-handle"
+            data-testid="col-resize-size"
+            @mousedown="startColResize('size', $event)"
+            @dblclick.stop="resetColWidth('size')"
+          />
+        </div>
+        <div class="finder-col-header relative shrink-0 flex items-center" :style="{ width: colWidths.kind + 'px' }">
+          <span class="flex-1 min-w-0 truncate text-left pr-2">{{ $t('fileList.columns.kind') }}</span>
+          <span
+            class="col-resize-handle"
+            data-testid="col-resize-kind"
+            @mousedown="startColResize('kind', $event)"
+            @dblclick.stop="resetColWidth('kind')"
+          />
+        </div>
+        <div v-if="showPermissions" class="finder-col-header relative shrink-0 flex items-center" :style="{ width: colWidths.permissions + 'px' }">
+          <span class="flex-1 min-w-0 truncate text-left pr-2">{{ $t('fileList.columns.permissions') }}</span>
+          <span
+            class="col-resize-handle"
+            data-testid="col-resize-permissions"
+            @mousedown="startColResize('permissions', $event)"
+            @dblclick.stop="resetColWidth('permissions')"
+          />
+        </div>
+        <!-- 与行尾 finder-rubber-tail 同宽的占位 -->
         <span class="w-12 shrink-0" aria-hidden="true"></span>
       </div>
 
@@ -78,7 +117,7 @@
         v-slot="{ item: file }"
       >
         <div
-          class="finder-list-row file-item flex items-center gap-2 px-4 rounded-md transition-colors duration-100 text-text-primary"
+          class="finder-list-row file-item flex items-center gap-4 mx-2 px-3 rounded-md transition-colors duration-100 text-text-primary"
           :data-file-path="file.path"
           :style="{ height: LIST_ITEM_HEIGHT + 'px' }"
           :class="dropTargetPath === file.path ? 'drop-target-row' : ''"
@@ -89,22 +128,32 @@
           @drop="handleRowDrop(file, $event)"
           @contextmenu.prevent.stop="showFileContextMenu($event, file)"
         >
-          <!-- Finder 式选中（与 grid/分栏统一）：图标一圈略大浅灰圆角底 + 名称蓝底白字 -->
+          <!-- Finder 式图标（含点文件 48% 降权与左下角 Finder 替身箭头角标） -->
           <div
-            class="w-6 h-6 flex-shrink-0 flex items-center justify-center overflow-hidden rounded p-0.5 transition-colors"
-            :class="isSelected(file.path) ? 'finder-selected' : ''"
+            class="relative w-5 h-5 flex-shrink-0 flex items-center justify-center rounded p-0.5 transition-colors"
+            :class="[isSelected(file.path) ? 'finder-selected' : '', file.name.startsWith('.') ? 'opacity-50' : '']"
           >
             <img
               v-if="getThumbnailUrl(file, 'small')"
               :src="getThumbnailUrl(file, 'small')!"
-              class="w-full h-full object-cover"
+              class="w-full h-full object-cover rounded-[2px]"
               @error="thumbnailUrls.delete(`${file.path}:small`)"
             />
             <component v-else :is="getFileIconComponent(file)" class="w-full h-full" />
+            <!-- Finder 替身/符号链接左下角标（贴合图标左下角，不再漂到日期列旁边） -->
+            <svg
+              v-if="file.isSymlink"
+              class="finder-alias-badge"
+              :title="$t('fileList.symlinkTitle', { target: file.symlinkTarget ?? '' })"
+              viewBox="0 0 12 12"
+              fill="none"
+            >
+              <rect x="0.5" y="0.5" width="11" height="11" rx="2.5" fill="var(--finder-canvas)" stroke="var(--finder-divider)" stroke-width="1" />
+              <path d="M3.2 8.8 C3.6 5.8 5.2 4.6 8.2 4.6 M6.4 2.8 L8.6 4.6 L6.4 6.4" stroke="var(--finder-label)" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
           </div>
-          <!-- 名称单元格：名称 + git 徽标 + 符号链接角标 共同占位 flex-1，
-               附加标记在单元格内部消化宽度，不再把日期/大小/种类列顶歪（与表头对齐） -->
-          <div class="flex-1 min-w-0 flex items-center gap-2">
+          <!-- 名称单元格（点文件降权至 50% 透明度，对齐 Finder ⌘⇧. 视觉） -->
+          <div class="flex-1 min-w-0 flex items-center gap-1.5" :class="file.name.startsWith('.') && !isSelected(file.path) ? 'opacity-50' : ''">
             <!-- 颜色标记圆点（Finder 式，名称左前） -->
             <span
               v-if="colorTagOf(file)"
@@ -119,7 +168,7 @@
               v-model="renameState.newName"
               type="text"
               spellcheck="false"
-              class="finder-rename-input flex-1 min-w-0 text-base"
+              class="finder-rename-input flex-1 min-w-0 text-[13px]"
               @click.stop
               @dblclick.stop
               @contextmenu.stop
@@ -130,34 +179,27 @@
             >
             <FileNameMatchLabel
               v-else
-              class="finder-name-label flex-1 min-w-0 truncate text-base rounded px-1 transition-colors"
+              class="finder-name-label flex-1 min-w-0 truncate text-[13px] rounded px-1 transition-colors"
               :class="isSelected(file.path) ? 'finder-selected-label finder-selected-text' : 'text-text-primary'"
               :name="file.name"
               :highlight-indices="typeaheadHighlightFor(file)"
               :selected="isSelected(file.path)"
             />
             <FileGitBadge v-if="gitStatusOf(file)" :x="gitStatusOf(file)!.x" :y="gitStatusOf(file)!.y" />
-            <svg
-              v-if="file.isSymlink"
-              class="w-3 h-3 flex-shrink-0 text-accent-teal"
-              :title="$t('fileList.symlinkTitle', { target: file.symlinkTarget ?? '' })"
-              fill="none" stroke="currentColor" viewBox="0 0 24 24"
-            >
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.19 8.688a4.5 4.5 0 011.242 7.244l-4.5 4.5a4.5 4.5 0 01-6.364-6.364l1.757-1.757m13.35-.622l1.757-1.757a4.5 4.5 0 00-6.364-6.364l-4.5 4.5a4.5 4.5 0 001.242 7.244" />
-            </svg>
           </div>
-          <span class="w-40 shrink-0 text-left text-sm" :class="isSelected(file.path) ? 'opacity-70' : 'text-text-tertiary'">
+          <span class="shrink-0 truncate text-left text-sm" :style="{ width: colWidths.modified + 'px' }" :class="isSelected(file.path) ? 'opacity-70' : 'text-text-tertiary'">
             {{ formatDate(file.modifiedTime) }}
           </span>
-          <span class="w-20 shrink-0 text-right text-sm" :class="isSelected(file.path) ? 'opacity-70' : 'text-text-tertiary'">
+          <span class="shrink-0 truncate text-right text-sm" :style="{ width: colWidths.size + 'px' }" :class="isSelected(file.path) ? 'opacity-70' : 'text-text-tertiary'">
             {{ file.isDirectory ? '--' : formatSize(file.size) }}
           </span>
-          <span class="w-24 shrink-0 truncate text-left text-sm" :class="isSelected(file.path) ? 'opacity-70' : 'text-text-tertiary'">
+          <span class="shrink-0 truncate text-left text-sm" :style="{ width: colWidths.kind + 'px' }" :class="isSelected(file.path) ? 'opacity-70' : 'text-text-tertiary'">
             {{ fileKind(file) }}
           </span>
           <span
             v-if="showPermissions"
-            class="w-28 shrink-0 truncate text-left text-sm font-mono"
+            class="shrink-0 truncate text-left text-sm font-mono"
+            :style="{ width: colWidths.permissions + 'px' }"
             :class="isSelected(file.path) ? 'opacity-70' : 'text-text-tertiary'"
           >
             {{ formatPermissions(file.mode) }}
@@ -412,6 +454,9 @@ import FinderContextMenu, { type FinderMenuItem } from '@/components/menu/Finder
 import { useGitStatusStore } from '@/stores/gitStatus'
 import { useColorTagsStore } from '@/stores/colorTags'
 import { COLOR_TAG_PALETTE, colorTagCssVar, colorTagLabelKey } from '@/utils/colorTags'
+import { useListColumnWidths } from '@/composables/useListColumnWidths'
+import { useRubberBandSelection } from '@/composables/useRubberBandSelection'
+import { DEFAULT_FILE_SORT, sortFiles } from '@/utils/fileSorting'
 import { RecycleScroller } from 'vue-virtual-scroller'
 import 'vue-virtual-scroller/dist/vue-virtual-scroller.css'
 
@@ -676,33 +721,35 @@ function revealOrRestoreScroll() {
   void restorePaneScroll()
 }
 
-// ── 选择状态 ──────────────────────────────────────────────────────────────────
+// ── 选择状态 & 列宽调节 ──────────────────────────────────────────────────────
 // 锚点：最后一次不带 Shift 的点击项，供 Shift 范围选择使用
 const anchorPath = ref<string | null>(null)
+const containerRef = ref<HTMLElement | null>(null)
+const { widths: colWidths, startResize: startColResize, resetWidth: resetColWidth } = useListColumnWidths()
 
-// 拖动框选状态
-const rubberBand = reactive({
-  active: false,
-  startX: 0,       // 相对容器左上角（渲染矩形用）
-  startY: 0,
-  currentX: 0,
-  currentY: 0,
-  startClientX: 0, // 原始 clientX（判断是否真正拖动）
-  startClientY: 0,
-  cmdKey: false,   // 框选开始时是否按住 Cmd（追加模式）
-})
-const selectionBeforeDrag = ref<string[]>([])
-/** 框选真实拖动（≥4px）结束后，若按下/释放在同一行内浏览器仍会派发 click——
- *  吞掉该 click，避免 handleClick 的单选冲掉框选结果 */
-let suppressNextClick = false
-
-// 框选矩形 CSS 样式
-const rubberBandStyle = computed(() => {
-  const x = Math.min(rubberBand.startX, rubberBand.currentX)
-  const y = Math.min(rubberBand.startY, rubberBand.currentY)
-  const w = Math.abs(rubberBand.currentX - rubberBand.startX)
-  const h = Math.abs(rubberBand.currentY - rubberBand.startY)
-  return { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' }
+// 拖动框选（支持虚拟滚动跨视口自动滚动 + 内容坐标计算）
+const {
+  rubberBand,
+  rubberBandStyle,
+  start: startRubberBand,
+  consumeSuppressedClick
+} = useRubberBandSelection({
+  containerRef,
+  getScrollerEl: () => (props.viewMode === 'list' ? listScrollerRef.value : gridScrollerRef.value)?.$el ?? null,
+  getViewMode: () => props.viewMode,
+  getDisplayedFiles: () => displayedFiles.value,
+  getSelectedFiles: () => props.selectedFiles,
+  getListItemHeight: () => LIST_ITEM_HEIGHT,
+  getGridMetrics: () => ({
+    rowStride: gridCfg.value.rowHeight + gridCfg.value.rowGap,
+    itemsPerRow: itemsPerRow.value
+  }),
+  onSelect: (paths) => emit('select', paths),
+  onClearSelection: () => {
+    emit('select', [])
+    anchorPath.value = null
+  },
+  perfLog
 })
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -714,18 +761,7 @@ const filteredFiles = computed(() => {
   return visible.filter(file => file.name.toLowerCase().includes(lowerFilter))
 })
 
-const displayedFiles = computed(() => {
-  const sort = props.sort ?? { field: 'name' as const, direction: 'asc' as const, foldersFirst: true }
-  return [...filteredFiles.value].sort((left, right) => {
-    if (sort.foldersFirst && left.isDirectory !== right.isDirectory) return left.isDirectory ? -1 : 1
-    const leftValue = sort.field === 'size' ? left.size : sort.field === 'modifiedTime' ? Date.parse(left.modifiedTime) : sort.field === 'extension' ? left.extension || '' : left.name
-    const rightValue = sort.field === 'size' ? right.size : sort.field === 'modifiedTime' ? Date.parse(right.modifiedTime) : sort.field === 'extension' ? right.extension || '' : right.name
-    const comparison = typeof leftValue === 'number' && typeof rightValue === 'number'
-      ? leftValue - rightValue
-      : String(leftValue).localeCompare(String(rightValue), undefined, { numeric: true, sensitivity: 'base' })
-    return sort.direction === 'asc' ? comparison : -comparison
-  })
-})
+const displayedFiles = computed(() => sortFiles(filteredFiles.value, props.sort ?? DEFAULT_FILE_SORT))
 
 const typeahead = useTypeaheadLocator(() => displayedFiles.value)
 const typeaheadHighlights = computed(() => new Map(typeahead.matches.value.map(match => [match.file.path, match.highlightIndices])))
@@ -810,7 +846,7 @@ function toggleSort(field: FileSortDescriptor['field']) {
 
 function sortIndicator(field: FileSortDescriptor['field']) {
   if ((props.sort?.field ?? 'name') !== field) return ''
-  return (props.sort?.direction ?? 'asc') === 'asc' ? '↑' : '↓'
+  return (props.sort?.direction ?? 'asc') === 'asc' ? '⌃' : '⌄'
 }
 
 // ── 虚拟滚动配置 ──────────────────────────────────────────────────────────────
@@ -836,7 +872,6 @@ const GRID_SIZES: Record<GridSize, {
 }
 
 // 容器宽度追踪（供网格列数计算）
-const containerRef = ref<HTMLElement | null>(null)
 const containerWidth = ref(800)
 let resizeObserver: ResizeObserver | null = null
 
@@ -1119,9 +1154,6 @@ onUnmounted(() => {
   document.removeEventListener('compositionend', handleCompositionEnd)
   document.removeEventListener('copy', consumeNativeClipboardEvent)
   document.removeEventListener('cut', consumeNativeClipboardEvent)
-  // 确保 rubber-band 残留监听器被清理
-  document.removeEventListener('mousemove', handleRubberBandMove)
-  document.removeEventListener('mouseup', handleRubberBandUp)
   unsubscribeWatchChanged?.()
   if (watchRefreshTimer) clearTimeout(watchRefreshTimer)
 })
@@ -1517,7 +1549,7 @@ function getFileIconComponent(file: FileInfo): Component {
     } else if (extensionCategories.archive.has(ext)) {
       component = createPathIcon('M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4', 'text-icon-archive')
     } else {
-      component = createPathIcon('M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z', 'text-icon-document')
+      component = createSvgIcon('./icons/ic_file_mac.svg')
     }
   }
 
@@ -1565,8 +1597,7 @@ function isSelected(path: string): boolean {
 
 function handleClick(file: FileInfo, event: MouseEvent) {
   // 框选拖动结束后的余波 click（mousedown preventDefault 不抑制 click 派发）
-  if (suppressNextClick) {
-    suppressNextClick = false
+  if (consumeSuppressedClick()) {
     return
   }
   // event.detail === 2 is reliable on draggable elements where @dblclick may not fire
@@ -1687,8 +1718,24 @@ function selectionIsAllApk(): boolean {
   return infos.length === selected.length && infos.every(isInstallableApk)
 }
 
-/** 右键门控用：扫描器看到的 Android 设备（含未授权，与安装 Sheet 的目标列表同口径）。 */
+/** 可安装的 HAP：本机实体文件或鸿蒙设备上的文件。 */
+function isInstallableHap(file: FileInfo): boolean {
+  if (file.isDirectory || normalizeExt(file.extension ?? '') !== 'hap' || isZipVirtualPath(file.path)) return false
+  const type = devicesStore.devices.find(d => d.id === props.deviceId)?.type
+  return type === 'local' || type === 'ohos'
+}
+
+/** 菜单打开瞬间的选中集全为可安装 HAP（右键「安装到鸿蒙设备…」门控）。 */
+function selectionIsAllHap(): boolean {
+  const selected = contextMenuSelectedFiles.value
+  if (selected.length === 0 || isZipVirtualPath(props.path)) return false
+  const infos = selected.map(p => files.value.find(f => f.path === p)).filter(Boolean) as FileInfo[]
+  return infos.length === selected.length && infos.every(isInstallableHap)
+}
+
+/** 右键门控用：扫描器看到的 Android / OHOS 设备。 */
 const hasAndroidTargets = computed(() => devicesStore.detectedMobileDevices.some(d => d.type === 'android'))
+const hasOhosTargets = computed(() => devicesStore.detectedMobileDevices.some(d => d.type === 'ohos'))
 
 async function openApkInstall(file: FileInfo) {
   if (props.deviceId !== 'local') {
@@ -2018,106 +2065,12 @@ function handleContainerMouseDown(e: MouseEvent) {
   // （ae16fc2 曾把元数据列划为框选背景，但 Finder 从元数据列同样能拖动文件，
   //   且双面板窄行下图标+文件名热点仅占行宽约三成，大量落点拖拽无反应；
   //   行尾留白取代元数据列承担「行填满视口时的框选起点」。）
+  // 列宽拖拽把手不触发框选
+  if (target.closest('.col-resize-handle')) return
   const onFileItem = target.closest('.file-item')
   const onRubberTail = target.closest('.finder-rubber-tail')
   if (!onFileItem || onRubberTail) {
     startRubberBand(e)
-  }
-}
-
-function startRubberBand(e: MouseEvent) {
-  if (!containerRef.value) return
-  suppressNextClick = false
-  const rect = containerRef.value.getBoundingClientRect()
-  rubberBand.startClientX = e.clientX
-  rubberBand.startClientY = e.clientY
-  rubberBand.startX = e.clientX - rect.left
-  rubberBand.startY = e.clientY - rect.top
-  rubberBand.currentX = rubberBand.startX
-  rubberBand.currentY = rubberBand.startY
-  rubberBand.cmdKey = e.metaKey || e.ctrlKey
-  selectionBeforeDrag.value = rubberBand.cmdKey ? [...props.selectedFiles] : []
-  rubberBand.active = true
-  // 阻止默认行为，避免文字选中
-  e.preventDefault()
-  document.addEventListener('mousemove', handleRubberBandMove)
-  document.addEventListener('mouseup', handleRubberBandUp)
-}
-
-// 非响应式：rAF 节流框选 selection 计算
-let rbRafId: number | null = null
-let rbLastClientX = 0
-let rbLastClientY = 0
-
-function handleRubberBandMove(e: MouseEvent) {
-  if (!rubberBand.active || !containerRef.value) return
-  const rect = containerRef.value.getBoundingClientRect()
-  // 立即更新矩形坐标（保证视觉流畅）
-  rubberBand.currentX = e.clientX - rect.left
-  rubberBand.currentY = e.clientY - rect.top
-
-  // 用 rAF 节流 selection 计算，避免每帧多次触发
-  rbLastClientX = e.clientX
-  rbLastClientY = e.clientY
-  if (rbRafId !== null) return
-  rbRafId = requestAnimationFrame(() => {
-    rbRafId = null
-    if (!rubberBand.active || !containerRef.value) return
-
-    const t0 = performance.now()
-    const cx = rbLastClientX
-    const cy = rbLastClientY
-    const selLeft   = Math.min(cx, rubberBand.startClientX)
-    const selRight  = Math.max(cx, rubberBand.startClientX)
-    const selTop    = Math.min(cy, rubberBand.startClientY)
-    const selBottom = Math.max(cy, rubberBand.startClientY)
-
-    const items = containerRef.value.querySelectorAll<HTMLElement>('[data-file-path]')
-    const selected = new Set<string>(selectionBeforeDrag.value)
-
-    for (const item of items) {
-      const itemRect = item.getBoundingClientRect()
-      const intersects = !(
-        itemRect.right  < selLeft  ||
-        itemRect.left   > selRight ||
-        itemRect.bottom < selTop   ||
-        itemRect.top    > selBottom
-      )
-      const path = item.dataset.filePath!
-      if (intersects) {
-        selected.add(path)
-      } else if (!selectionBeforeDrag.value.includes(path)) {
-        selected.delete(path)
-      }
-    }
-
-    emit('select', Array.from(selected))
-    const elapsed = performance.now() - t0
-    if (elapsed > 8) {
-      perfLog(`rubber-band rAF slow: ${elapsed.toFixed(1)}ms items=${items.length} selected=${selected.size}`)
-    }
-  })
-}
-
-function handleRubberBandUp(e: MouseEvent) {
-  document.removeEventListener('mousemove', handleRubberBandMove)
-  document.removeEventListener('mouseup', handleRubberBandUp)
-  // 取消未执行的 rAF
-  if (rbRafId !== null) {
-    cancelAnimationFrame(rbRafId)
-    rbRafId = null
-  }
-  const dx = e.clientX - rubberBand.startClientX
-  const dy = e.clientY - rubberBand.startClientY
-  const dist = Math.sqrt(dx * dx + dy * dy)
-  rubberBand.active = false
-  if (dist < 4) {
-    // 拖动距离很小，视为点击空白区域，取消所有选中
-    emit('select', [])
-    anchorPath.value = null
-  } else {
-    // 真实框选拖动：随后同元素上的 click 是同一手势的余波，需吞掉
-    suppressNextClick = true
   }
 }
 
@@ -2572,14 +2525,16 @@ function buildContextMenuItems(isBackground: boolean): FinderMenuItem[] {
           { label: t('fileList.menu.openAsHex'), action: 'zip-hex', icon: 'hex' },
         ],
       })
-      // 安装到 Android 设备：与「浏览/解压」并列；本机 APK 且存在目标设备（含未授权）时出现
+      // 安装到 Android / 鸿蒙设备：与「浏览/解压」并列
       if (selectionIsAllApk() && hasAndroidTargets.value) {
         items.push({ label: t('fileList.menu.apkInstall'), action: 'app-install', icon: 'smartphone' })
+      } else if (selectionIsAllHap() && hasOhosTargets.value) {
+        items.push({ label: t('fileList.menu.hapInstall'), action: 'app-install', icon: 'smartphone' })
       }
     } else {
       items.push({ label: t('fileList.menu.open'), action: 'open', shortcut: '⌘O', icon: 'open' })
-      // Android 设备上的 APK：直接装到该设备（目标固定）
-      if (props.deviceId !== 'local' && selectionIsAllApk()) {
+      // 设备端 APK / HAP：直接装到该设备（目标固定）
+      if (props.deviceId !== 'local' && (selectionIsAllApk() || selectionIsAllHap())) {
         items.push({ label: t('fileList.menu.apkInstallOnDevice'), action: 'app-install', icon: 'smartphone' })
       }
     }
@@ -3411,6 +3366,52 @@ function handleContextMenuAction(action: string) {
 
 /* 右键菜单的视觉/交互样式已随组件迁至 menu/FinderContextMenu.vue + FinderMenuNode.vue */
 
+
+/* Finder 替身/符号链接左下角标（叠在文件图标左下角） */
+.finder-alias-badge {
+  position: absolute;
+  left: -1px;
+  bottom: -1px;
+  width: 10px;
+  height: 10px;
+  pointer-events: none;
+  filter: drop-shadow(0 0.5px 1px rgba(0, 0, 0, 0.16));
+}
+
+/* 列表表头列分隔发丝线（对齐 macOS Finder NSTableHeaderView） */
+.finder-col-header::before {
+  content: '';
+  position: absolute;
+  left: -8px;
+  top: 5px;
+  bottom: 5px;
+  width: 1px;
+  background: var(--finder-divider);
+}
+
+/* 列表列宽拖拽把手：右侧 6px 隐形热区，悬停呈现发丝指示线 */
+.col-resize-handle {
+  position: absolute;
+  top: 2px;
+  right: -3px;
+  bottom: 2px;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 2;
+}
+.col-resize-handle::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  width: 1px;
+  background: transparent;
+  transition: background-color 120ms ease;
+}
+.col-resize-handle:hover::after {
+  background: var(--finder-selection);
+}
 
 /* Rubber-band selection rectangle */
 .rubber-band-rect {

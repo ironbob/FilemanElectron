@@ -52,8 +52,8 @@ test.beforeEach(({ page }) => {
 
 async function openVideoPreview(page: Page) {
   await page.goto('/')
-  // 常规 tab：状态栏右下设备徽标在场（限定状态栏，避免与侧边栏「本机」组名混淆）
-  await expect(page.locator('.bg-bg-statusbar').getByText('本机')).toBeVisible()
+  // 常规 tab：Finder 状态栏居中显示当前目录项目统计
+  await expect(page.locator('.bg-bg-statusbar').getByText('1 个项目')).toBeVisible()
 
   await page.locator('[data-file-path="/clip.webm"]').dblclick()
   const video = page.locator('.video-stage video')

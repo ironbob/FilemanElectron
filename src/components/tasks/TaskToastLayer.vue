@@ -86,8 +86,7 @@ function showTask(toast: TaskToast): void {
 
 async function undo(toast: TaskToast): Promise<void> {
   fileOps.dismissToast(toast.id)
-  if (toast.undoKind === 'recycle') await fileOps.undoLastRecycle()
-  else if (toast.undoKind === 'move') await fileOps.undoLastMove()
+  await fileOps.undoByToast(toast.taskId, toast.undoKind)
 }
 
 // 新 toast 入队即排程（watch id 列表增删）

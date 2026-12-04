@@ -1,6 +1,7 @@
 <template>
   <div
-    class="h-screen flex flex-col bg-bg-primary finder-shell"
+    ref="mainRowRef"
+    class="h-screen flex flex-row overflow-hidden bg-bg-primary finder-shell relative"
     :class="{ 'is-window-inactive': !windowActive }"
     :data-theme="theme"
     :style="{ '--task-drawer-width': (fileOpsStore.isDrawerOpen ? taskDrawerWidth : 0) + 'px' }"
@@ -9,160 +10,148 @@
          fixed inset-0 不参与布局；见 style.css .finder-popover-layer 注释 -->
     <div id="popover-layer" class="finder-popover-layer"></div>
 
-    <!-- Title bar: tabs share this row with the native window controls. -->
+    <!-- Full-Height Sidebar（原生 macOS Finder 全高侧边栏：红绿灯落在侧边栏左上角内部） -->
     <div
-      ref="titlebarRef"
-      class="finder-window-titlebar h-12 bg-bg-toolbar flex items-center px-4 border-b border-border app-drag overflow-visible"
+      class="sidebar-dock"
+      :class="{ 'sidebar-dock-overlay': sidebarOverlay }"
+      :style="{ width: sidebarWidth + SIDEBAR_DOCK_INSET + 'px' }"
     >
-      <!-- Left spacer for macOS traffic lights (native buttons via hiddenInset) -->
-      <div class="w-16 finder-traffic-light-inset"></div>
-
-      <!-- App icon（左上角窗口标识）：纯展示不响应点击（pointer-events 交还
-           标题栏 app-drag 区），按住即可随标题栏拖动窗口 -->
-      <img
-        :src="appIconUrl"
-        alt=""
-        aria-hidden="true"
-        draggable="false"
-        class="h-5 w-5 flex-shrink-0 mr-3 select-none pointer-events-none"
-      >
-
-      <!-- Keep tabs in the title bar to reclaim their former dedicated row.
-           标签栏本身可拖动窗口（Finder 语义）；tab 与按钮在组件内标记 app-no-drag。 -->
-      <AppTabBar class="flex-1 min-w-0" />
-
-      <!-- 任务抽屉唯一入口：Badge 三态（进度环/数字/红数字） -->
-      <TaskTitlebarButton class="app-no-drag" />
+      <AppSidebar
+        :theme="theme"
+        @toggle-theme="toggleTheme"
+        @open-settings="showSettingsDialog = true"
+      />
     </div>
 
-    <!-- Main Content（relative：窄窗时任务抽屉/侧边栏 overlay 模式的定位锚） -->
-    <div ref="mainRowRef" class="flex-1 flex overflow-hidden relative">
-      <!-- Sidebar dock：浮层卡片容器（内缩 + 圆角材质见 finder-ui.css；
-           窄窗 sidebarOverlay 时转 absolute 覆盖，panes 保持全宽） -->
+    <!-- Sidebar Resize Handle（6px 拖拽热区，视觉 1px 原生发丝分割线） -->
+    <div
+      class="sidebar-splitter"
+      :class="{ 'is-resizing': isSidebarResizing, 'sidebar-splitter-overlay': sidebarOverlay }"
+      :style="sidebarOverlay ? { left: sidebarWidth + SIDEBAR_DOCK_INSET + 'px' } : undefined"
+      title="Drag to resize sidebar"
+      @mousedown="startSidebarResize"
+    ></div>
+
+    <!-- Right Column：右侧精简顶栏（标签/任务入口） + 内容区 + Finder 状态栏 -->
+    <div class="flex-1 flex flex-col min-w-0 overflow-hidden bg-bg-primary relative">
+      <!-- Slim Unified Top Bar（不再横跨侧边栏上方，去掉多余 App 图标） -->
       <div
-        class="sidebar-dock"
-        :class="{ 'sidebar-dock-overlay': sidebarOverlay }"
-        :style="{ width: sidebarWidth + SIDEBAR_DOCK_INSET + 'px' }"
+        ref="titlebarRef"
+        class="finder-window-titlebar flex items-center px-3 border-b border-border app-drag overflow-visible"
       >
-        <AppSidebar
-          :theme="theme"
-          @toggle-theme="toggleTheme"
-          @open-settings="showSettingsDialog = true"
-        />
+        <AppTabBar class="flex-1 min-w-0" />
+        <TaskTitlebarButton class="app-no-drag" />
       </div>
 
-      <!-- Sidebar Resize Handle（10px 拖拽热区，视觉仅 1px 低对比线） -->
-      <div
-        class="sidebar-splitter"
-        :class="{ 'is-resizing': isSidebarResizing, 'sidebar-splitter-overlay': sidebarOverlay }"
-        :style="sidebarOverlay ? { left: sidebarWidth + SIDEBAR_DOCK_INSET + 'px' } : undefined"
-        title="Drag to resize sidebar"
-        @mousedown="startSidebarResize"
-      ></div>
-
-      <!-- Main Area -->
-      <div class="flex-1 flex flex-col overflow-hidden bg-bg-primary relative">
-        <!-- Content Area with File Panes -->
-        <div class="flex-1 flex overflow-hidden">
-          <!-- File Panes Container -->
-          <div class="flex-1 flex overflow-hidden min-w-0">
-            <!-- Preview View（预览 tab，统一挂在主 tab 栏） -->
-            <template v-if="activeTab?.preview">
-              <PreviewView
-                :key="activeTab.id"
-                :session="activeTab.preview"
-                class="flex-1"
-              />
-            </template>
-            <!-- File Diff View -->
-            <template v-else-if="activeTab?.fileDiffSession">
-              <FileDiffView
-                :key="activeTab.id"
-                :session="activeTab.fileDiffSession"
-                class="flex-1"
-              />
-            </template>
-            <!-- Directory Compare View -->
-            <template v-else-if="activeTab?.compareSession">
-              <DirCompareView
-                :key="activeTab.id"
-                :session="activeTab.compareSession"
-                class="flex-1"
-              />
-            </template>
-            <!-- Duplicate Finder View -->
-            <template v-else-if="activeTab?.dupesSession">
-              <DuplicateFinderView
-                :key="activeTab.id"
-                :session="activeTab.dupesSession"
-                class="flex-1"
-              />
-            </template>
-            <!-- Grep Content Search View -->
-            <template v-else-if="activeTab?.grepSession">
-              <GrepSearchView
-                :key="activeTab.id"
-                :session="activeTab.grepSession"
-                class="flex-1"
-              />
-            </template>
-            <!-- Space Analysis Treemap View -->
-            <template v-else-if="activeTab?.spaceSession">
-              <TreemapView
-                :key="activeTab.id"
-                :session="activeTab.spaceSession"
-                class="flex-1"
-              />
-            </template>
-            <!-- Normal File Panes -->
-            <template v-else>
-              <FilePane
-                v-for="pane in activePanes"
-                :key="pane.id"
-                :pane-id="pane.id"
-                class="flex-1 border-r border-border last:border-r-0"
-                @drop="handleDrop($event, pane.id)"
-                @dragover="handlePaneDragOver($event, pane.id)"
-              />
-            </template>
+      <!-- Main Workspace Row（内容区 + 右侧任务抽屉） -->
+      <div class="flex-1 flex min-h-0 overflow-hidden relative">
+        <!-- Main Area -->
+        <div class="flex-1 flex flex-col overflow-hidden bg-bg-primary relative">
+          <!-- Content Area with File Panes -->
+          <div class="flex-1 flex overflow-hidden">
+            <!-- File Panes Container -->
+            <div class="flex-1 flex overflow-hidden min-w-0">
+              <!-- Preview View（预览 tab，统一挂在主 tab 栏） -->
+              <template v-if="activeTab?.preview">
+                <PreviewView
+                  :key="activeTab.id"
+                  :session="activeTab.preview"
+                  class="flex-1"
+                />
+              </template>
+              <!-- File Diff View -->
+              <template v-else-if="activeTab?.fileDiffSession">
+                <FileDiffView
+                  :key="activeTab.id"
+                  :session="activeTab.fileDiffSession"
+                  class="flex-1"
+                />
+              </template>
+              <!-- Directory Compare View -->
+              <template v-else-if="activeTab?.compareSession">
+                <DirCompareView
+                  :key="activeTab.id"
+                  :session="activeTab.compareSession"
+                  class="flex-1"
+                />
+              </template>
+              <!-- Duplicate Finder View -->
+              <template v-else-if="activeTab?.dupesSession">
+                <DuplicateFinderView
+                  :key="activeTab.id"
+                  :session="activeTab.dupesSession"
+                  class="flex-1"
+                />
+              </template>
+              <!-- Grep Content Search View -->
+              <template v-else-if="activeTab?.grepSession">
+                <GrepSearchView
+                  :key="activeTab.id"
+                  :session="activeTab.grepSession"
+                  class="flex-1"
+                />
+              </template>
+              <!-- Space Analysis Treemap View -->
+              <template v-else-if="activeTab?.spaceSession">
+                <TreemapView
+                  :key="activeTab.id"
+                  :session="activeTab.spaceSession"
+                  class="flex-1"
+                />
+              </template>
+              <!-- Normal File Panes -->
+              <template v-else>
+                <FilePane
+                  v-for="pane in activePanes"
+                  :key="pane.id"
+                  :pane-id="pane.id"
+                  class="flex-1 border-r border-border last:border-r-0"
+                  @drop="handleDrop($event, pane.id)"
+                  @dragover="handlePaneDragOver($event, pane.id)"
+                />
+              </template>
+            </div>
           </div>
+
+          <!-- Quick Look overlay (space-key transient preview; single file, ↑↓ to step) -->
+          <QuickLookOverlay />
         </div>
 
-        <!-- Quick Look overlay (space-key transient preview; single file, ↑↓ to step) -->
-        <QuickLookOverlay />
-      </div>
+        <!-- 抽屉拖拽把手（抽屉左缘；方向与侧边栏相反：向左拖变宽，双击复位） -->
+        <div
+          v-if="fileOpsStore.isDrawerOpen && !taskDrawerOverlay"
+          class="w-1 bg-border hover:bg-accent-blue cursor-col-resize flex-shrink-0 transition-colors"
+          :class="{ 'bg-accent-blue': isTaskDrawerResizing }"
+          title="Drag to resize task drawer"
+          data-testid="task-drawer-resize-handle"
+          @mousedown="startTaskDrawerResize"
+          @dblclick="resetTaskDrawerWidth"
+        ></div>
 
-      <!-- 抽屉拖拽把手（抽屉左缘；方向与侧边栏相反：向左拖变宽，双击复位） -->
-      <div
-        v-if="fileOpsStore.isDrawerOpen && !taskDrawerOverlay"
-        class="w-1 bg-border hover:bg-accent-blue cursor-col-resize flex-shrink-0 transition-colors"
-        :class="{ 'bg-accent-blue': isTaskDrawerResizing }"
-        title="Drag to resize task drawer"
-        data-testid="task-drawer-resize-handle"
-        @mousedown="startTaskDrawerResize"
-        @dblclick="resetTaskDrawerWidth"
-      ></div>
-
-      <!-- 任务抽屉（push 模式）：常挂载宽度动画容器，内容 v-if 控制挂载，
-           使 Esc 拦截器（useKeyInterceptor）仅在打开时注册。
-           窄窗（taskDrawerOverlay）时切 absolute 覆盖 + 投影，panes 保持全宽。 -->
-      <div
-        v-if="!taskDrawerOverlay"
-        class="h-full min-h-0 flex-shrink-0 overflow-hidden task-drawer-wrap"
-        :style="{ width: (fileOpsStore.isDrawerOpen ? taskDrawerWidth : 0) + 'px' }"
-      >
+        <!-- 任务抽屉（push 模式）：常挂载宽度动画容器，内容 v-if 控制挂载 -->
+        <div
+          v-if="!taskDrawerOverlay"
+          class="h-full min-h-0 flex-shrink-0 overflow-hidden task-drawer-wrap"
+          :style="{ width: (fileOpsStore.isDrawerOpen ? taskDrawerWidth : 0) + 'px' }"
+        >
+          <TaskDrawer
+            v-if="fileOpsStore.isDrawerOpen"
+            :style="{ width: taskDrawerWidth + 'px' }"
+            @locate="handleTaskEndpointLocate"
+          />
+        </div>
         <TaskDrawer
-          v-if="fileOpsStore.isDrawerOpen"
+          v-else-if="fileOpsStore.isDrawerOpen"
+          overlay
           :style="{ width: taskDrawerWidth + 'px' }"
           @locate="handleTaskEndpointLocate"
         />
       </div>
-      <TaskDrawer
-        v-else-if="fileOpsStore.isDrawerOpen"
-        overlay
-        :style="{ width: taskDrawerWidth + 'px' }"
-        @locate="handleTaskEndpointLocate"
-      />
+
+      <!-- Finder 风格底部状态栏：居中显示中文项目统计 / 任务进度，去除 IDE 味 Ready 与绿点 -->
+      <div class="finder-status-bar h-7 bg-bg-statusbar flex items-center justify-center px-4 text-[11px] border-t border-border select-none">
+        <span class="text-text-secondary truncate">{{ statusText }}</span>
+      </div>
     </div>
 
     <!-- 完成通知（右上角轻量横幅；绝不自动展开抽屉） -->
@@ -170,27 +159,6 @@
 
     <!-- 移动设备截图结果浮层(全窗口覆盖,不随内容区裁剪;Esc 关闭,保存走原生另存为) -->
     <ScreenshotOverlay />
-
-    <!-- Status Bar -->
-    <div class="h-7 bg-bg-statusbar flex items-center justify-between px-4 text-xs border-t border-border">
-      <span class="text-text-secondary">{{ statusText }}</span>
-      <!-- 设备徽标属窗口状态层：视频播放页（媒体沉浸层）期间隐藏，不与播放页混排 -->
-      <div v-if="!isVideoPreviewActive" class="flex items-center gap-4">
-        <span
-          v-for="device in connectedDevices"
-          :key="device.id"
-          class="flex items-center gap-1.5 text-text-secondary"
-          :title="device.status === 'connected' ? device.name : `${device.name} · ${device.status}`"
-        >
-          <span
-            class="w-2 h-2 rounded-full"
-            :class="device.status === 'connected' ? 'bg-accent-green' : 'bg-accent-yellow'"
-            aria-hidden="true"
-          ></span>
-          <span>{{ device.name }}</span>
-        </span>
-      </div>
-    </div>
 
     <!-- Settings Dialog -->
     <SettingsDialog
@@ -211,9 +179,6 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue'
-// 标题栏左上角 app 标记（与 Dock/Finder 同源，128px 由 generate-icon.mjs 从
-// build/app-icon.png 派生）；纯展示、不响应点击，拖动跟随标题栏 app-drag 区
-import appIconUrl from './assets/app-icon.png'
 import AppSidebar from './components/AppSidebar.vue'
 import AppTabBar from './components/AppTabBar.vue'
 import FilePane from './components/FilePane.vue'
@@ -232,7 +197,6 @@ import GrepSearchView from './components/grep/GrepSearchView.vue'
 import TreemapView from './components/treemap/TreemapView.vue'
 import FileDiffView from './components/compare/FileDiffView.vue'
 import { useTabsStore } from './stores/tabs'
-import { useDevicesStore } from './stores/devices'
 import { useFileOperationsStore } from './stores/fileOperations'
 import { usePreviewStore } from './stores/preview'
 import { useSettingsStore } from './stores/settings'
@@ -257,7 +221,6 @@ const log = console
 const previewStore = usePreviewStore()
 
 const tabsStore = useTabsStore()
-const devicesStore = useDevicesStore()
 const fileOpsStore = useFileOperationsStore()
 const settingsStore = useSettingsStore()
 const dragSessionStore = useDragSessionStore()
@@ -270,13 +233,11 @@ const titlebarRef = ref<HTMLElement | null>(null)
 /** 打开面板时量取的标题栏 rect（锚点；取不到时兜底窗口顶部 48px 条带）。 */
 const paletteAnchor = ref(new DOMRect(0, 0, window.innerWidth, 48))
 
-// Finder 式浮层侧边栏：卡片宽度 240–360（dock 另有 10px 内缩，见 SIDEBAR_DOCK_INSET）。
-// Finder 侧边栏常规档位约 15–25% 窗宽，240 在 1152px 视口下约 21%。
-const SIDEBAR_DEFAULT_WIDTH = 240
-const SIDEBAR_MIN_WIDTH = 240
-const SIDEBAR_MAX_WIDTH = 360
-/** dock 左/上/下的窗口内缩量（浮层卡片与窗口边缘的呼吸空间）。 */
-const SIDEBAR_DOCK_INSET = 10
+// Finder 全高侧边栏：默认 220px（180–340px 可调），与主画布以 1px 发丝线区隔。
+const SIDEBAR_DEFAULT_WIDTH = 220
+const SIDEBAR_MIN_WIDTH = 180
+const SIDEBAR_MAX_WIDTH = 340
+const SIDEBAR_DOCK_INSET = 0
 const SIDEBAR_WIDTH_KEY = 'fileman-finder-sidebar-width'
 const sidebarWidth = ref(SIDEBAR_DEFAULT_WIDTH)
 const isSidebarResizing = ref(false)
@@ -551,24 +512,7 @@ const activePanes = computed(() => {
   return activeTab.value.panes
 })
 
-const connectedDevices = computed(() =>
-  devicesStore.connectedDevices
-)
-
-/** 视频预览 tab 激活中：状态栏右下设备徽标让位（Quick Look 沉浸语义） */
-const isVideoPreviewActive = computed(() =>
-  activeTab.value?.preview?.type === 'video'
-)
-
 const statusText = computed(() => {
-  const pane = tabsStore.activePane
-  if (!pane) return 'Ready'
-
-  const selectedCount = pane.selectedFiles.length
-  if (selectedCount > 0) {
-    return `${selectedCount} item${selectedCount > 1 ? 's' : ''} selected`
-  }
-
   // 任务聚合行：仅抽屉关闭时显示（打开时信息已在场）
   const summary = fileOpsStore.statusSummary
   if (summary && !fileOpsStore.isDrawerOpen) {
@@ -579,7 +523,22 @@ const statusText = computed(() => {
     })
   }
 
-  return 'Ready'
+  const pane = tabsStore.activePane
+  if (!pane) return ''
+
+  const selectedCount = pane.selectedFiles.length
+  const totalCount = tabsStore.getPaneItemCount(pane.id)
+  if (selectedCount > 0) {
+    return totalCount !== undefined
+      ? t('app.statusBar.selectedOfTotal', { selected: selectedCount, total: totalCount })
+      : t('app.statusBar.selectedOnly', { selected: selectedCount })
+  }
+
+  if (totalCount !== undefined) {
+    return t('app.statusBar.itemCount', { count: totalCount }, totalCount)
+  }
+
+  return ''
 })
 
 /** 面板背景 dragover：能力允许才 preventDefault（否则浏览器显示禁止光标且不触发 drop）。
@@ -765,6 +724,29 @@ function handleKeydown(e: KeyboardEvent) {
         e.preventDefault()
         target.select()
       }
+    }
+  }
+  // ⌘N 新建主窗口（附带当前活动面板目录；真 Electron 下亦由主进程 File▸New Window 支持）
+  if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'n') {
+    e.preventDefault()
+    const pane = tabsStore.activePane
+    void window.fileman.openNewWindow?.(pane ? { deviceId: pane.deviceId, path: pane.path } : undefined)
+    return
+  }
+  // ⌘Z 多步文件操作撤销（非输入框/非预览 tab/非 QuickLook 时生效）
+  if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z') {
+    const target = e.target as HTMLElement | null
+    const inEditable = !!(
+      target &&
+      (target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target.isContentEditable ||
+        target.closest('.monaco-editor'))
+    )
+    if (!inEditable && !previewStore.quickLookOpen && !activeTab.value?.preview && fileOpsStore.undoStack.length > 0) {
+      e.preventDefault()
+      void fileOpsStore.undoLastAction()
+      return
     }
   }
   // Quick Look handles its own Esc via useKeyInterceptor (capture phase);

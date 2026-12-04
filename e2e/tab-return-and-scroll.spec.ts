@@ -138,13 +138,11 @@ test('scroll position survives tab switches and resets on navigation', async ({ 
   await page.waitForTimeout(150)
   expect(await scrollerTop(page)).toBe(520)
 
-  // 切到 t2（p1 卸载）再切回（重挂载）→ 恢复 520
+  // 切到 t2（p1 卸载）再切回（重挂载）→ 恢复 520（恢复瞬间第 0 行已被虚拟滚动回收，直接轮询 scrollTop）
   await tabs(page).filter({ hasText: 'dirB' }).click()
   await expect(page.locator('[data-file-path="/dirB/f-000.txt"]')).toBeVisible()
   await tabs(page).filter({ hasText: 'dirA' }).click()
-  await expect(page.locator('[data-file-path="/dirA/f-000.txt"]')).toBeVisible()
-  await page.waitForTimeout(150)
-  expect(await scrollerTop(page)).toBe(520)
+  await expect.poll(() => scrollerTop(page)).toBe(520)
 
   // 面板内导航（工具栏「前往上级」）→ 确定性回顶。不能双击 sub 行：恢复到 520
   // 后第 0 行已被虚拟滚动回收，不在 DOM。导航后 mock 对 '/' 仍返回同一批文件，

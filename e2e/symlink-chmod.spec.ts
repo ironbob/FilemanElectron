@@ -72,16 +72,33 @@ test('symlink entries render a link badge with target in title', async ({ page }
 })
 
 test('info dialog shows the symlink target row', async ({ page }) => {
-  await page.locator('[data-file-path="/d/link.txt"]').click()
-  await page.keyboard.press('Meta+i')
+  // ⌘I 已迁移到独立非模态简介窗口（/?file-info-window=1），此处直测该面板对符号链接目标的呈现
+  await page.addInitScript(() => {
+    ;(window as any).fileman.getFileInfoWindowContext = async () => ({
+      deviceId: 'local', deviceType: 'local', deviceName: '本机',
+      files: [{
+        name: 'link.txt', path: '/d/link.txt', isDirectory: false, isFile: true, size: 12,
+        modifiedTime: '2026-08-16T00:00:00Z', extension: '.txt', mode: 0o120777,
+        isSymlink: true, symlinkTarget: 'real.txt'
+      }]
+    })
+  })
+  await page.goto('/?file-info-window=1')
   await expect(page.getByText('符号链接')).toBeVisible({ timeout: 5000 })
-  // 目标值在弹窗的 InfoRow 中（列表里也有同名文件，取弹窗内的那个）
   await expect(page.locator('.break-all', { hasText: 'real.txt' })).toBeVisible()
 })
 
 test('chmod editor applies the checked mode via fs:chmod', async ({ page }) => {
-  await page.locator('[data-file-path="/d/real.txt"]').click()
-  await page.keyboard.press('Meta+i')
+  await page.addInitScript(() => {
+    ;(window as any).fileman.getFileInfoWindowContext = async () => ({
+      deviceId: 'local', deviceType: 'local', deviceName: '本机',
+      files: [{
+        name: 'real.txt', path: '/d/real.txt', isDirectory: false, isFile: true, size: 12,
+        modifiedTime: '2026-08-16T00:00:00Z', extension: '.txt', mode: 0o644
+      }]
+    })
+  })
+  await page.goto('/?file-info-window=1')
   await expect(page.getByText('修改权限')).toBeVisible({ timeout: 5000 })
 
   await page.getByRole('button', { name: '编辑…' }).click()

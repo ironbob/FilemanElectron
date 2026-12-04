@@ -111,6 +111,12 @@
             <button
               v-if="canRevealInFinder"
               class="finder-btn-secondary"
+              data-testid="quick-look-system"
+              @click="openSystemQuickLook"
+            >{{ $t('preview.quickLook.systemQuickLook') }}</button>
+            <button
+              v-if="canRevealInFinder"
+              class="finder-btn-secondary"
               data-testid="quick-look-reveal"
               @click="revealInFinder"
             >{{ $t('preview.quickLook.revealInFinder') }}</button>
@@ -276,6 +282,14 @@ function openFullPreview() {
   if (!file) return
   previewStore.openPreview(file, deviceId.value)
   close()
+}
+
+function openSystemQuickLook() {
+  const path = currentFile.value?.path
+  if (!path) return
+  window.fileman.quickLookNative?.(path).catch((err) => {
+    console.error('[QuickLookOverlay] quickLookNative failed for', path, err)
+  })
 }
 
 function revealInFinder() {

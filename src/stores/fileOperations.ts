@@ -3,8 +3,12 @@ import type { ConflictStrategy, FileOperationTask } from '@/types/fileOperation'
 import type { ImageConvertSpec, VideoConvertSpec } from '@shared/types'
 import { computeGlobalProgress, groupHistoryByDate } from '@/utils/taskMetrics'
 import { taskVerbKey, dirname } from '@/utils/taskDisplay'
+import { buildUndoEntryFromTask, type UndoEntry, type UndoKind } from '@/utils/undoStack'
 
 const log = console
+const MAX_UNDO_STACK = 30
+/** 由撤销动作自身派发的任务 id，完成后不再反压回 undoStack。 */
+const undoTriggeredTaskIds = new Set<string>()
 
 /** 完成通知（右上角轻量横幅）。停留计时与淡出归 TaskToastLayer，store 只管队列与内容。 */
 export interface TaskToast {
@@ -15,8 +19,8 @@ export interface TaskToast {
   count: number
   kind: 'completed' | 'failed'
   canUndo: boolean
-  /** canUndo 时的撤销通道：recycle→undoLastRecycle，move→undoLastMove。 */
-  undoKind: 'recycle' | 'move' | null
+  /** canUndo 时的撤销通道：recycle / move / rename / batch-rename。 */
+  undoKind: UndoKind | null
   error?: string
   /** 纯消息型 toast 的完整文案；设置后优先于 verbKey/count 组合展示。 */
   message?: string
@@ -54,6 +58,8 @@ export interface FileOperationState {
   revealTaskId: string | null
   toasts: TaskToast[]
   undoMove: UndoMoveRef | null
+  /** 多步文件操作撤销栈（支持 recycle/move/rename/batch-rename，上限 30）。 */
+  undoStack: UndoEntry[]
 }
 
 let toastSeq = 0
@@ -82,7 +88,8 @@ export const useFileOperationsStore = defineStore('fileOperations', {
     autoOpenedBySystem: false,
     revealTaskId: null,
     toasts: [],
-    undoMove: null
+    undoMove: null,
+    undoStack: []
   }),
 
   getters: {
@@ -170,13 +177,18 @@ export const useFileOperationsStore = defineStore('fileOperations', {
 
             // ── 抽屉/通知逻辑 ──
             if (task.status === 'completed') {
+              const isUndoTask = undoTriggeredTaskIds.delete(task.id)
               this.recordUndoMove(task)
-              const canUndo =
-                (task.type === 'move' && !!this.undoMove) ||
-                (task.type === 'recycle' && !!this.undoRecycle)
-              const undoKind: 'recycle' | 'move' | null =
-                task.type === 'move' ? 'move' : task.type === 'recycle' ? 'recycle' : null
-              this.pushToast(task, 'completed', canUndo, canUndo ? undoKind : null)
+              const entry = isUndoTask ? null : buildUndoEntryFromTask(task)
+              if (entry) {
+                this.undoStack.push(entry)
+                if (this.undoStack.length > MAX_UNDO_STACK) {
+                  this.undoStack = this.undoStack.slice(-MAX_UNDO_STACK)
+                }
+              }
+              const canUndo = !!entry
+              const undoKind: UndoKind | null = entry?.kind ?? null
+              this.pushToast(task, 'completed', canUndo, undoKind)
             } else if (task.status === 'failed') {
               if (!this.isDrawerOpen) this.unreadFailureCount += 1
               this.pushToast(task, 'failed', false, null)
@@ -281,6 +293,7 @@ export const useFileOperationsStore = defineStore('fileOperations', {
         sourcePaths: this.undoRecycle.map(item => item.trashPath),
         restoreItems: this.undoRecycle
       })
+      if (task?.id) undoTriggeredTaskIds.add(task.id)
       this.undoRecycle = null
       this.undoRecycleDeviceId = null
       return task
@@ -291,7 +304,56 @@ export const useFileOperationsStore = defineStore('fileOperations', {
       if (!this.undoMove) return null
       const { deviceId, movedPaths, originalDir } = this.undoMove
       this.undoMove = null
-      return this.createMoveTask(deviceId, movedPaths, deviceId, originalDir)
+      const task = await this.createMoveTask(deviceId, movedPaths, deviceId, originalDir)
+      if (task?.id) undoTriggeredTaskIds.add(task.id)
+      return task
+    },
+
+    /** 执行指定一条撤销记录（弹出栈内条目并派发反向任务）。 */
+    async executeUndoEntry(entry: UndoEntry): Promise<FileOperationTask | null> {
+      let task: FileOperationTask | null = null
+      if (entry.kind === 'recycle') {
+        task = await window.fileman.createFileOperation({
+          type: 'restore',
+          sourceDeviceId: entry.deviceId,
+          sourcePaths: entry.items.map(i => i.trashPath),
+          restoreItems: entry.items
+        })
+        if (this.undoRecycleDeviceId === entry.deviceId) {
+          this.undoRecycle = null
+          this.undoRecycleDeviceId = null
+        }
+      } else if (entry.kind === 'move') {
+        task = await this.createMoveTask(entry.deviceId, entry.movedPaths, entry.deviceId, entry.originalDir)
+        this.undoMove = null
+      } else if (entry.kind === 'rename') {
+        task = await this.createRenameTask(entry.deviceId, entry.newPath, entry.oldName)
+      } else if (entry.kind === 'batch-rename') {
+        task = await this.createBatchRenameTask(entry.deviceId, entry.pairs)
+      }
+      if (task?.id) undoTriggeredTaskIds.add(task.id)
+      return task
+    },
+
+    /** ⌘Z 多步撤销：弹出栈顶最近一条可撤销文件操作并执行反向任务。 */
+    async undoLastAction(): Promise<FileOperationTask | null> {
+      const entry = this.undoStack.pop()
+      if (!entry) return null
+      return this.executeUndoEntry(entry)
+    },
+
+    /** Toast 撤销按钮：优先按 taskId 从撤销栈精确弹出，回退兼容旧 recycle/move 单槽。 */
+    async undoByToast(taskId?: string, undoKind?: UndoKind | null): Promise<FileOperationTask | null> {
+      if (taskId) {
+        const idx = this.undoStack.findIndex(e => e.taskId === taskId)
+        if (idx >= 0) {
+          const [entry] = this.undoStack.splice(idx, 1)
+          return this.executeUndoEntry(entry)
+        }
+      }
+      if (undoKind === 'recycle') return this.undoLastRecycle()
+      if (undoKind === 'move') return this.undoLastMove()
+      return this.undoLastAction()
     },
 
     async createRenameTask(
@@ -446,7 +508,7 @@ export const useFileOperationsStore = defineStore('fileOperations', {
       task: FileOperationTask,
       kind: 'completed' | 'failed',
       canUndo: boolean,
-      undoKind: 'recycle' | 'move' | null
+      undoKind: UndoKind | null
     ): void {
       toastSeq += 1
       this.toasts.push({

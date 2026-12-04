@@ -85,6 +85,8 @@ interface Window {
     probeClipboardContent: () => Promise<ClipboardProbe>
     /** 写入瞬间全量读剪贴板（判定顺序与 probe 一致）；内容已变/超限返回 {kind:'none'}。 */
     readClipboardData: () => Promise<ClipboardData>
+    // Multi-window & native file-info window
+    openNewWindow: (initialLocation?: { deviceId?: string; path?: string }) => Promise<void>
     openFileInfoWindow: (context: FileInfoWindowContext) => Promise<void>
     getFileInfoWindowContext: () => Promise<FileInfoWindowContext>
 
@@ -173,6 +175,7 @@ interface Window {
 
     // APK 安装（安装 Sheet 目标列表 / app-install 任务 / 本机包信息）
     apkInstallTargets: () => Promise<AndroidInstallTarget[]>
+    hapInstallTargets: () => Promise<AndroidInstallTarget[]>
     createAppInstall: (sourceDeviceId: string, sourcePaths: string[], targetDeviceId: string) => Promise<FileOperationTask>
     getApkInfo: (filePath: string) => Promise<ApkInfo | null>
 
@@ -226,6 +229,8 @@ interface Window {
     captureMobileScreenshot: (deviceId: string, targetDirectory: string) => Promise<{ path: string }>
     /** 截屏到内存(先展示、后保存):返回 base64 + mime,不落盘。 */
     captureMobileScreen: (deviceId: string) => Promise<{ base64: string; mime: 'image/png' | 'image/jpeg' }>
+    /** 抓取 Android(logcat) / 鸿蒙(hilog) 日志快照到临时 .log 文件，供日志分析预览器打开。 */
+    captureMobileLog: (deviceId: string, options?: { maxLines?: number }) => Promise<FileInfo>
     /** 原生「另存为」对话框;用户取消返回 null。 */
     showSaveFileDialog: (options: { defaultPath?: string; filters?: Array<{ name: string; extensions: string[] }> }) => Promise<string | null>
 
@@ -241,6 +246,8 @@ interface Window {
     // Open a local file/directory with a chosen app (macOS: open -a).
     openWith: (appPath: string, targetPath: string) => Promise<void>
     openDefault: (path: string) => Promise<void>
+    // macOS native Quick Look panel via BrowserWindow.previewFile
+    quickLookNative: (path: string) => Promise<boolean>
     // Apps registered in LaunchServices as able to open the target file
     // (macOS only; memoized per extension in main; default app flagged).
     getOpenWithApps: (targetPath: string) => Promise<OpenWithApp[]>

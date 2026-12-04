@@ -1,0 +1,21 @@
+<svg viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg" width="256" height="256">
+  <defs>
+    <linearGradient id="macDocBody" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#ECEEF2"/>
+    </linearGradient>
+    <linearGradient id="macDocFold" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0%" stop-color="#D4D9E2"/>
+      <stop offset="100%" stop-color="#F7F8FA"/>
+    </linearGradient>
+  </defs>
+  <!-- macOS 经典右上折角白纸文档图标 -->
+  <path d="M210 92 h392 l212 212 v596 c0 30 -24 54 -54 54 H210 c-30 0 -54 -24 -54 -54 V146 c0 -30 24 -54 54 -54 z" fill="url(#macDocBody)" stroke="#C8CDD6" stroke-width="26" stroke-linejoin="round"/>
+  <!-- 右上折角阴影 -->
+  <path d="M602 92 v164 c0 26 22 48 48 48 h164 z" fill="url(#macDocFold)" stroke="#C8CDD6" stroke-width="20" stroke-linejoin="round"/>
+  <!-- 极淡文本占位线 -->
+  <rect x="272" y="420" width="440" height="32" rx="16" fill="#D5DAE2"/>
+  <rect x="272" y="516" width="480" height="32" rx="16" fill="#D5DAE2"/>
+  <rect x="272" y="612" width="380" height="32" rx="16" fill="#D5DAE2"/>
+  <rect x="272" y="708" width="290" height="32" rx="16" fill="#D5DAE2"/>
+</svg>

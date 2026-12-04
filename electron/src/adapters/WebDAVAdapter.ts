@@ -90,9 +90,13 @@ export class WebDAVAdapter implements IFileSystemAdapter {
   }
 
   async readFile(filePath: string): Promise<Buffer> {
-    const result = await this.getClient().getFileContents(this.remotePath(filePath), { format: 'binary' })
+    const raw = await this.getClient().getFileContents(this.remotePath(filePath), { format: 'binary' })
+    const result: unknown = typeof raw === 'object' && raw !== null && 'data' in raw ? raw.data : raw
+    if (Buffer.isBuffer(result)) return result
     if (typeof result === 'string') return Buffer.from(result)
-    return Buffer.from(result)
+    if (result instanceof ArrayBuffer) return Buffer.from(new Uint8Array(result))
+    if (ArrayBuffer.isView(result)) return Buffer.from(result.buffer, result.byteOffset, result.byteLength)
+    return Buffer.from(String(result))
   }
 
   async writeFile(filePath: string, data: Buffer): Promise<void> {

@@ -1,25 +1,27 @@
-<?xml version="1.0" standalone="no"?><!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd"><svg viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="256" height="256">
+<svg viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg" width="256" height="256">
   <defs>
-    <linearGradient id="folderTab" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#BFE4FF"/>
-      <stop offset="1" stop-color="#8CC9FB"/>
+    <linearGradient id="macFolderBack" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#76C5FF"/>
+      <stop offset="100%" stop-color="#3E9AEF"/>
     </linearGradient>
-    <linearGradient id="folderBack" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#7CC0F9"/>
-      <stop offset="1" stop-color="#5FA9EF"/>
+    <linearGradient id="macFolderFront" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#87CEFF"/>
+      <stop offset="12%" stop-color="#5DB8FA"/>
+      <stop offset="100%" stop-color="#2E8CE4"/>
     </linearGradient>
-    <linearGradient id="folderFront" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#A8D8FF"/>
-      <stop offset="0.15" stop-color="#7FC0F9"/>
-      <stop offset="1" stop-color="#57A4EC"/>
+    <linearGradient id="macFolderEdge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
     </linearGradient>
   </defs>
-  <!-- 背板（含左侧标签页轮廓） -->
-  <path d="M132 82 h248 c40 0 58 10 88 36 l46 46 h358 c44 0 80 36 80 80 v582 c0 44 -36 80 -80 80 H132 c-44 0 -80 -36 -80 -80 V162 c0 -44 36 -80 80 -80 z" fill="url(#folderBack)"/>
-  <!-- 顶部标签页 -->
-  <path d="M132 82 h248 c40 0 58 10 88 36 l46 46 H52 v-2 c0 -44 36 -80 80 -80 z" fill="url(#folderTab)"/>
-  <!-- 前面板 -->
-  <path d="M52 402 c0 -44 36 -80 80 -80 h760 c44 0 80 36 80 80 v424 c0 44 -36 80 -80 80 H132 c-44 0 -80 -36 -80 -80 z" fill="url(#folderFront)"/>
-  <!-- 前面板顶部高光，营造立体感 -->
-  <path d="M132 322 h760 c24 0 44 16 50 38 H82 c6 -22 26 -38 50 -38 z" fill="#D3ECFF" opacity="0.7"/>
+  <!-- 背板与顶部折耳 -->
+  <path d="M128 118 h242 c38 0 60 12 86 42 l40 46 h400 c44 0 76 34 76 78 v542 c0 44 -34 78 -78 78 H130 c-44 0 -78 -34 -78 -78 V196 c0 -44 34 -78 76 -78 z" fill="url(#macFolderBack)"/>
+  <!-- 前面板折页阴影 -->
+  <rect x="52" y="294" width="920" height="44" rx="22" fill="#1E6EC4" opacity="0.22"/>
+  <!-- 前面板主体 -->
+  <path d="M52 384 c0 -44 34 -78 78 -78 h764 c44 0 78 34 78 78 v442 c0 44 -34 78 -78 78 H130 c-44 0 -78 -34 -78 -78 z" fill="url(#macFolderFront)"/>
+  <!-- 顶部高光棱线 -->
+  <path d="M130 306 h764 c30 0 56 16 68 40 H62 c12 -24 38 -40 68 -40 z" fill="url(#macFolderEdge)"/>
+  <!-- 底部微暗收口 -->
+  <path d="M68 854 h888 c-12 28 -36 50 -62 50 H130 c-26 0 -50 -22 -62 -50 z" fill="#1C6BC0" opacity="0.25"/>
 </svg>

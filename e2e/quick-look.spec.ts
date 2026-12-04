@@ -107,7 +107,7 @@ test('ArrowDown/Up steps the Quick Look content (text preview)', async ({ page }
   // Esc closes and leaves the selection on the last browsed item
   await page.keyboard.press('Escape')
   await expect(overlay).toBeHidden()
-  await expect(page.locator('[data-file-path="/file-02.txt"]')).toHaveClass(/bg-accent-blue/)
+  await expect(page.locator('[data-file-path="/file-02.txt"] .finder-name-label')).toHaveClass(/finder-selected-label/)
 })
 
 test('arrows still step after clicking into the preview content (Monaco focus)', async ({ page }) => {
@@ -127,25 +127,27 @@ test('arrows still step after clicking into the preview content (Monaco focus)',
 })
 
 test('selected rows keep the accent-blue background while hovered', async ({ page }) => {
-  // 选中两个文件，hover 其中一个：选中态背景不得被 hover 灰底覆盖
+  // 选中两个文件，hover 其中一个：Finder 式选中的名称蓝底不得被 hover 灰底覆盖
   await page.locator('[data-file-path="/file-01.txt"]').click()
   await page.keyboard.press('Shift+ArrowDown')
   await page.keyboard.press('Shift+ArrowDown')
   const hovered = page.locator('[data-file-path="/file-02.txt"]')
-  const idle = page.locator('[data-file-path="/file-03.txt"]')
-  await expect(hovered).toHaveClass(/bg-accent-blue/)
-  await expect(idle).toHaveClass(/bg-accent-blue/)
+  const hoveredLabel = hovered.locator('.finder-name-label')
+  const idleLabel = page.locator('[data-file-path="/file-03.txt"] .finder-name-label')
+  await expect(hoveredLabel).toHaveClass(/finder-selected-label/)
+  await expect(idleLabel).toHaveClass(/finder-selected-label/)
   await hovered.hover()
   await page.waitForTimeout(200)
   const colors = await page.evaluate(() => {
     const get = (p: string) => {
-      const el = document.querySelector(`[data-file-path="${p}"]`) as HTMLElement | null
+      const el = document.querySelector(`[data-file-path="${p}"] .finder-name-label`) as HTMLElement | null
       return el ? getComputedStyle(el).backgroundColor : 'missing'
     }
     return { hovered: get('/file-02.txt'), idle: get('/file-03.txt') }
   })
-  // hover 中的选中行与未 hover 的选中行背景必须完全一致（蓝底）
+  // hover 中的选中行与未 hover 的选中行名称胶囊背景必须完全一致（蓝底）
   expect(colors.hovered).toBe(colors.idle)
+  expect(colors.hovered).not.toBe('rgba(0, 0, 0, 0)')
 })
 
 test('opening Quick Look keeps the list scroll position', async ({ page }) => {

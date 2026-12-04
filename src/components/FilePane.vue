@@ -44,18 +44,17 @@
         </FinderToolbarButton>
       </FinderToolbarGroup>
 
-      <!-- 当前位置：浏览态 = 低对比父级分段 + 当前目录名主标题（无边框无底色，
-           完整路径经标题 tooltip / 分段点击 / 尾部铅笔进入输入态）；
-           输入态 = 轻量输入材质（粘贴路径回车前往） -->
+      <!-- 当前位置：浏览态 = 根目录展示设备/卷名主标题，子目录展示分段面包屑；
+           编辑铅笔紧贴标题文字右侧（不再被 flex-1 顶到工具栏右半边悬空） -->
       <div class="file-pane-toolbar-breadcrumb min-w-0 flex-1 flex items-center px-1">
         <div
           ref="breadcrumbPillRef"
-          class="file-pane-toolbar-breadcrumb-content relative min-w-0 w-full flex items-center gap-1 px-2 py-1 transition-shadow"
+          class="file-pane-toolbar-breadcrumb-content group/crumb relative min-w-0 w-full flex items-center gap-1 px-1.5 py-1 transition-shadow"
           :class="breadcrumbEditing ? ['finder-path-field-editing', breadcrumbError ? 'is-error' : ''] : []"
         >
-          <!-- 浏览态：长路径中段折叠成 …（Finder 式），首尾段与尾部按钮常驻可见 -->
+          <!-- 浏览态：长路径中段折叠成 …（Finder 式），首尾段与紧贴铅笔钮常驻 -->
           <template v-if="!breadcrumbEditing">
-            <div ref="breadcrumbMeasureRef" class="min-w-0 flex-1 flex items-center gap-1 overflow-hidden">
+            <div ref="breadcrumbMeasureRef" class="min-w-0 flex items-center gap-1 overflow-hidden">
               <!-- ZIP badge shown when browsing inside an archive -->
               <span
                 v-if="isInsideZip"
@@ -71,6 +70,15 @@
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 3v12m0 0a3 3 0 100 6 3 3 0 000-6zm12-6a3 3 0 100-6 3 3 0 000 6zm0 0a9 9 0 01-9 9" />
                 </svg>{{ gitBranchInfo.label }}
               </span>
+              <!-- 根目录标题锚点（Finder 经典 15px Semibold 卷/设备名） -->
+              <button
+                v-if="visibleBreadcrumb.length === 0"
+                class="max-w-52 truncate text-text-primary text-[15px] font-semibold tracking-[-0.01em] hover:text-accent-blue transition-colors"
+                :title="pane.path"
+                @dblclick="startBreadcrumbEdit"
+              >
+                {{ currentDeviceName || pane.path }}
+              </button>
               <template v-for="item in visibleBreadcrumb" :key="item.key">
                 <button
                   v-if="item.kind === 'seg'"
@@ -79,7 +87,7 @@
                     isZipBoundarySegment(item.index)
                       ? 'text-orange-400 hover:text-orange-300 text-[13px]'
                       : item.index === pathSegments.length - 1
-                        ? 'text-text-primary text-[15px] font-semibold'
+                        ? 'text-text-primary text-[15px] font-semibold tracking-[-0.01em]'
                         : 'text-text-secondary hover:text-accent-blue text-[13px]'
                   ]"
                   :title="item.index === pathSegments.length - 1 ? pane.path : item.label"
@@ -97,12 +105,12 @@
                   :aria-expanded="breadcrumbMenu.visible"
                   @click.stop="openBreadcrumbEllipsisMenu"
                 >…</button>
-                <span v-if="item.showSeparator" class="text-text-tertiary mx-0.5 flex-shrink-0">/</span>
+                <span v-if="item.showSeparator" class="text-text-tertiary/70 mx-0.5 flex-shrink-0 text-xs">›</span>
               </template>
             </div>
-            <!-- 尾部按钮：切换为路径输入框 -->
+            <!-- 路径编辑按钮：紧贴标题文字右侧，静默低存在感、悬停渐显 -->
             <button
-              class="flex-shrink-0 flex h-5 w-5 items-center justify-center rounded text-text-tertiary hover:text-text-primary hover:bg-bg-hover"
+              class="flex-shrink-0 flex h-5 w-5 items-center justify-center rounded text-text-tertiary opacity-40 group-hover/crumb:opacity-100 hover:text-text-primary hover:bg-bg-hover transition-opacity"
               :title="$t('filePane.toolbar.editPath')"
               :aria-label="$t('filePane.toolbar.editPath')"
               @click="startBreadcrumbEdit"
@@ -319,6 +327,33 @@
       </template>
     </div>
 
+    <!-- Finder 经典底部路径栏（Path Bar，24px 高）：设备根 › 各级祖先目录，点击直达 -->
+    <div
+      class="finder-path-bar flex-shrink-0 h-6 flex items-center gap-1 px-3 border-t border-border bg-bg-primary text-[11px] text-text-secondary overflow-x-auto select-none"
+      data-testid="finder-path-bar"
+    >
+      <button
+        class="inline-flex items-center gap-1 shrink-0 rounded px-1 py-0.5 hover:bg-bg-hover hover:text-text-primary transition-colors"
+        :class="pathSegments.length === 0 ? 'text-text-primary font-medium' : ''"
+        @click="tabsStore.navigatePane(paneId, '/')"
+      >
+        <svg class="w-3 h-3 text-accent-blue flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 6a2 2 0 012-2h12a2 2 0 012 2v8a2 2 0 01-2 2H6a2 2 0 01-2-2V6zm4 14h8m-4-4v4" />
+        </svg>
+        <span class="truncate max-w-36">{{ currentDeviceName || '/' }}</span>
+      </button>
+      <template v-for="(seg, idx) in pathSegments" :key="'pb-' + idx">
+        <span class="text-text-tertiary/60 flex-shrink-0">›</span>
+        <button
+          class="inline-flex items-center gap-1 shrink-0 rounded px-1 py-0.5 hover:bg-bg-hover hover:text-text-primary transition-colors"
+          :class="idx === pathSegments.length - 1 ? 'text-text-primary font-medium' : ''"
+          @click="navigateToSegment(idx)"
+        >
+          <span class="truncate max-w-40">{{ seg }}</span>
+        </button>
+      </template>
+    </div>
+
     <!-- Grid Size Menu (right-click on grid view button)：复用 NSMenu（§11），
          当前规格以 check 图标落在图标列（radio 语义），键盘 ↑↓/Enter/Esc 免费获得 -->
     <FinderContextMenu
@@ -427,6 +462,7 @@
       :files="apkInstallDialog.files"
       :source-device-id="apkInstallDialog.sourceDeviceId"
       :source-device-name="currentDeviceName"
+      :package-kind="apkInstallDialog.packageKind"
       @close="apkInstallDialog.visible = false"
       @confirm="confirmApkInstall"
     />
@@ -701,8 +737,8 @@ const renameDialog = reactive({
 const batchRenameDialog = reactive<{ visible: boolean; files: Array<{ path: string; name: string; isDirectory: boolean }> }>({ visible: false, files: [] })
 const imageConvertDialog = reactive<{ visible: boolean; files: Array<{ path: string; name: string; isDirectory: boolean }> }>({ visible: false, files: [] })
 const videoConvertDialog = reactive<{ visible: boolean; files: Array<{ path: string; name: string; isDirectory: boolean; size?: number }> }>({ visible: false, files: [] })
-/** APK 安装 Sheet：sourceDeviceId = 本机（选目标设备）或 APK 所在的 Android 设备（目标固定）。 */
-const apkInstallDialog = reactive<{ visible: boolean; files: Array<{ path: string; name: string; isDirectory: boolean; size?: number }>; sourceDeviceId: string }>({ visible: false, files: [], sourceDeviceId: 'local' })
+/** APK / HAP 安装 Sheet：sourceDeviceId = 本机（选目标设备）或安装包所在的移动设备（目标固定）。 */
+const apkInstallDialog = reactive<{ visible: boolean; files: Array<{ path: string; name: string; isDirectory: boolean; size?: number }>; sourceDeviceId: string; packageKind: 'apk' | 'hap' }>({ visible: false, files: [], sourceDeviceId: 'local', packageKind: 'apk' })
 const archive7zDialog = reactive<{ visible: boolean; defaultName: string }>({ visible: false, defaultName: 'Archive' })
 /** 7Z 对话框打开瞬间的选中快照（confirm 时使用，避免弹窗期间选择变化）。 */
 let lastArchive7zFiles: string[] = []
@@ -1632,6 +1668,7 @@ function startResize(event: MouseEvent) {
 
 function handleFilesLoaded(files: FileInfo[]) {
   loadedFiles.value = files
+  tabsStore.setPaneItemCount(props.paneId, files.length)
 }
 
 async function copyCurrentPath() {
@@ -1959,6 +1996,7 @@ async function handleOperation(op: { action: string; files: string[]; target?: s
         .map(path => loadedFiles.value.find(file => file.path === path))
         .filter((file): file is FileInfo => !!file)
       apkInstallDialog.sourceDeviceId = deviceId
+      apkInstallDialog.packageKind = apkInstallDialog.files.every(f => f.name.toLowerCase().endsWith('.hap')) ? 'hap' : 'apk'
       apkInstallDialog.visible = apkInstallDialog.files.length > 0
       break
     case 'new-symlink':
@@ -2265,10 +2303,13 @@ function handleDrop() {
   flex-wrap: nowrap;
 }
 
-/* 搜索胶囊：宽度随窗口自适应，窄窗收缩但绝不成孤立图标（2026-08-19 应用户
-   要求改短：原 clamp(260px, 28vw, 520px) 过长挤占标题区） */
+/* 搜索胶囊：Finder 紧凑宽度（170–220px），聚焦略展开 */
 .file-pane-toolbar-search-field {
-  width: clamp(200px, 22vw, 340px);
+  width: clamp(170px, 15vw, 220px);
+  transition: width 160ms ease;
+}
+.file-pane-toolbar-search-field:focus-within {
+  width: clamp(200px, 18vw, 250px);
 }
 
 /* 窄窗降级：优先隐藏低频控件（排序文字 → 标题/分享/标签 → 排序胶囊），

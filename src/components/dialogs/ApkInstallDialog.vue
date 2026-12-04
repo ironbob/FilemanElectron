@@ -32,7 +32,7 @@
         {{ $t('dialogs.apkInstall.fixedTarget', { device: sourceDeviceName }) }}
       </p>
       <p v-else-if="loading || targets.length === 0" class="rounded-lg bg-bg-tertiary p-3 text-xs text-text-tertiary">
-        {{ loading ? $t('dialogs.apkInstall.loading') : $t('dialogs.apkInstall.noDevices') }}
+        {{ loading ? loadingLabel : noDevicesLabel }}
       </p>
       <div v-else role="radiogroup" :aria-label="$t('dialogs.apkInstall.targetLabel')" class="flex flex-col gap-1.5">
         <label
@@ -80,14 +80,19 @@ import { t } from '@/i18n'
 
 const props = defineProps<{
   files: Array<{ path: string; name: string; isDirectory: boolean; size?: number }>
-  /** 'local' 或目标 Android 设备自身的 deviceId（手机上的 APK 直接装到该设备）。 */
+  /** 'local' 或目标设备自身的 deviceId（手机上的安装包直接装到该设备）。 */
   sourceDeviceId: string
   sourceDeviceName: string
+  /** 安装包类型：默认 apk（Android），hap 走 HarmonyOS hdc/bm 链路。 */
+  packageKind?: 'apk' | 'hap'
 }>()
 const emit = defineEmits<{ close: []; confirm: [targetDeviceId: string] }>()
 
-/** 上次使用的目标设备（多设备时默认选中）。 */
-const TARGET_STORAGE_KEY = 'fileman-apk-install-target'
+const isHap = computed(() => props.packageKind === 'hap')
+/** 上次使用的目标设备（按平台分键，多设备时默认选中）。 */
+const targetStorageKey = computed(() => isHap.value ? 'fileman-hap-install-target' : 'fileman-apk-install-target')
+const loadingLabel = computed(() => isHap.value ? t('dialogs.apkInstall.loadingOhos') : t('dialogs.apkInstall.loading'))
+const noDevicesLabel = computed(() => isHap.value ? t('dialogs.apkInstall.noOhosDevices') : t('dialogs.apkInstall.noDevices'))
 
 const isLocalSource = computed(() => props.sourceDeviceId === 'local')
 const single = computed(() => (props.files.length === 1 ? props.files[0] : null))
@@ -137,13 +142,15 @@ function rowStyle(target: AndroidInstallTarget): Record<string, string> | undefi
 
 onMounted(() => {
   if (isLocalSource.value) void loadTargets()
-  if (isLocalSource.value && single.value) void loadInfo()
+  if (isLocalSource.value && single.value && !isHap.value) void loadInfo()
 })
 
 async function loadTargets() {
   loading.value = true
   try {
-    targets.value = await window.fileman.apkInstallTargets()
+    targets.value = isHap.value
+      ? await window.fileman.hapInstallTargets()
+      : await window.fileman.apkInstallTargets()
   } catch (error) {
     console.error('[ApkInstallDialog] list targets failed:', error)
     targets.value = []
@@ -152,7 +159,7 @@ async function loadTargets() {
   }
   const authorized = targets.value.filter(target => target.authorized)
   let remembered: string | null = null
-  try { remembered = localStorage.getItem(TARGET_STORAGE_KEY) } catch { /* 隐私模式等：仅影响默认选中 */ }
+  try { remembered = localStorage.getItem(targetStorageKey.value) } catch { /* 隐私模式等：仅影响默认选中 */ }
   const preferred = authorized.find(target => target.deviceId === remembered)
     ?? (authorized.length === 1 ? authorized[0] : null)
   selectedId.value = preferred?.deviceId ?? null
@@ -178,7 +185,7 @@ function confirm() {
   }
   const targetId = selectedId.value
   if (!targetId) return
-  try { localStorage.setItem(TARGET_STORAGE_KEY, targetId) } catch { /* 同上 */ }
+  try { localStorage.setItem(targetStorageKey.value, targetId) } catch { /* 同上 */ }
   emit('confirm', targetId)
 }
 </script>

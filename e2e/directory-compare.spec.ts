@@ -83,10 +83,13 @@ test.beforeEach(async ({ page }) => {
 })
 
 test('compares cross-device rows and verifies selected content', async ({ page }) => {
+  // 挂载时自动执行一次初始对比（左右各 1 次 listFiles），清空后再点刷新校验增量调用
+  await expect.poll(() => page.evaluate(() => (window as any).__listCalls?.length ?? 0)).toBe(2)
+  await page.evaluate(() => { (window as any).__listCalls = [] })
   await page.getByRole('button', { name: '刷新对比' }).click()
   await expect.poll(() => page.evaluate(() => (window as any).__listCalls?.length ?? 0)).toBe(2)
-  await expect(page.getByText('左侧设备 · /left')).toBeVisible()
-  await expect(page.getByText('右侧设备 · /right')).toBeVisible()
+  await expect(page.getByText('本机 · /left')).toBeVisible()
+  await expect(page.getByText('远程 NAS · /right')).toBeVisible()
   // Exercise a real filter state transition before asserting virtualized rows.
   await page.getByTitle('仅显示差异').click()
   await page.getByTitle('显示全部').click()

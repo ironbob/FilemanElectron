@@ -1,4 +1,10 @@
-import { defineConfig, devices } from '@playwright/test'
+import fs from 'node:fs'
+import { chromium, defineConfig, devices } from '@playwright/test'
+
+const hasBundledChromium = fs.existsSync(chromium.executablePath())
+const fallbackChannel =
+  process.env.PLAYWRIGHT_CHANNEL ||
+  (!hasBundledChromium && fs.existsSync('/Applications/Google Chrome.app') ? 'chrome' : undefined)
 
 export default defineConfig({
   testDir: './e2e',
@@ -13,10 +19,18 @@ export default defineConfig({
     // en-US，会把应用 bootstrap 成英文界面导致断言失败。固定为 zh-CN。
     locale: 'zh-CN',
     screenshot: 'only-on-failure',
-    video: 'retain-on-failure',
+    video: hasBundledChromium ? 'retain-on-failure' : 'off',
     trace: 'on-first-retry'
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    {
+      name: 'chromium',
+      use: {
+        ...devices['Desktop Chrome'],
+        ...(fallbackChannel ? { channel: fallbackChannel } : {})
+      }
+    }
+  ],
   webServer: {
     command: 'npm run dev:renderer',
     url: 'http://127.0.0.1:4173',

@@ -66,13 +66,28 @@ function clampSubmenuRef(el: unknown): void {
   const node = el as HTMLElement | null
   if (!node) return
   requestAnimationFrame(() => {
-    const rect = node.getBoundingClientRect()
-    if (rect.height === 0) return
+    const height = node.offsetHeight
+    if (height === 0) return
+    // 取未缩放布局坐标（沿 offsetParent 累加至根 .context-menu 的 style.top）：
+    // .context-menu 的 menu-pop 动画带 scale(0.97) 变换，动画中 getBoundingClientRect()
+    // 会偏高 ~15-18px，导致底部钳制少算并在动画结束后溢出视口
+    let layoutTop = 0
+    let cur: HTMLElement | null = node
+    while (cur) {
+      if (cur.classList.contains('context-menu')) {
+        layoutTop += parseFloat(cur.style.top || '0') || cur.offsetTop
+        break
+      }
+      const parent = cur.offsetParent as HTMLElement | null
+      layoutTop += cur.offsetTop + (parent ? parent.clientTop - parent.scrollTop : 0)
+      cur = parent
+    }
+    const layoutBottom = layoutTop + height
     let delta = 0
-    if (rect.bottom > window.innerHeight - 8) delta = rect.bottom - (window.innerHeight - 8)
-    if (rect.top - delta < 8) delta = rect.top - 8
+    if (layoutBottom > window.innerHeight - 8) delta = layoutBottom - (window.innerHeight - 8)
+    if (layoutTop - delta < 8) delta = layoutTop - 8
     if (delta !== 0) node.style.top = `${node.offsetTop - delta}px`
-    if (rect.height > window.innerHeight - 16) {
+    if (height > window.innerHeight - 16) {
       node.style.maxHeight = `${window.innerHeight - 16}px`
       node.style.overflowY = 'auto'
     }

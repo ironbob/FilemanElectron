@@ -263,6 +263,14 @@ async function onContextMenuAction(action: TabContextMenuAction, tabId: string) 
       }
       break
     }
+    case 'openNewWindow': {
+      const tab = tabsStore.tabs.find(tb => tb.id === tabId)
+      const pane = tab?.panes.find(p => p.id === tab.activePaneId) ?? tab?.panes[0]
+      if (pane) {
+        await window.fileman.openNewWindow?.({ deviceId: pane.deviceId, path: pane.path })
+      }
+      break
+    }
   }
 }
 

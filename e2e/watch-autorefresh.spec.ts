@@ -71,7 +71,7 @@ test('subscribes to the visible directory on mount', async ({ page }) => {
 
 test('watch event with unchanged listing does not disturb selection', async ({ page }) => {
   await page.locator('[data-file-path="/file-01.txt"]').click()
-  await expect(page.locator('[data-file-path="/file-01.txt"]')).toHaveClass(/finder-selected/)
+  await expect(page.locator('[data-file-path="/file-01.txt"] .finder-name-label')).toHaveClass(/finder-selected-label/)
 
   // 无变化推送（__mutate 未开）：diff 守卫应拦截刷新
   await page.evaluate(() => { for (const cb of (window as any).__watchListeners ?? []) cb({ deviceId: 'local', dirPath: '/' }) })
@@ -79,7 +79,7 @@ test('watch event with unchanged listing does not disturb selection', async ({ p
 
   await expect(page.locator('[data-file-path="/new-file.txt"]')).toHaveCount(0)
   // 选区必须原样保留
-  await expect(page.locator('[data-file-path="/file-01.txt"]')).toHaveClass(/finder-selected/)
+  await expect(page.locator('[data-file-path="/file-01.txt"] .finder-name-label')).toHaveClass(/finder-selected-label/)
 })
 
 test('watch event with changed listing reloads and shows the new file', async ({ page }) => {
