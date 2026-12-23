@@ -1,0 +1,10 @@
+# Fileman Native Phase 0 — captured 2026-12-23 10:11:24 +0800
+# Build: Debug (ad-hoc), macOS 26.6.2, display: 1920 x 1080 (1080p FHD - Full High Definition)
+
+[log-poc]
+FILEMAN_LOG_METRICS bytes=52428800 lines=409600 chunks=50 load_ms=5390 avg_fps=59.0 frames=103 elapsed_ms=1745 max_frame_gap_ms=34.9 display_hz=60
+
+[stress-poc]
+FILEMAN_STRESS_LOAD rows=100000 list_ms=746
+FILEMAN_STRESS_SCROLL mode=smooth rows=100000 avg_fps=60.0 frames=146 elapsed_ms=2435 max_frame_gap_ms=22.5 display_hz=60 scroll_rows=1320
+FILEMAN_STRESS_SCROLL mode=fling rows=100000 avg_fps=54.6 frames=66 elapsed_ms=1208 max_frame_gap_ms=34.4 display_hz=60 scroll_rows=4032

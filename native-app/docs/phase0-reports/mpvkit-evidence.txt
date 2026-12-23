@@ -1,0 +1,18 @@
+FILEMAN_MPV_DEBUG=1 capture — 2026-12-23, Debug build, macOS 26.6.2
+Sample: apps/macos/Resources/Samples/coastline-4k-hevc.mkv
+  3840x2160 HEVC, 30 fps, 11.818 s, 1,128,016 bytes, AAC stereo x2, SubRip (zho)
+
+[mpv] cplayer: ● Video  --vid=1               (hevc 3840x2160 30 fps)
+[mpv] cplayer: ● Audio  --aid=1  --alang=eng  'Main Audio · Stereo' (aac 2ch 48000 Hz) [default]
+[mpv] cplayer: ○ Audio  --aid=2  --alang=eng  'Director Commentary' (aac 2ch 48000 Hz) [default]
+[mpv] cplayer: ● Subs   --sid=1  --slang=zho  '中文（简体）' (subrip)
+[mpv] display-tags:  Title: Coastline 4K HEVC
+[mpv] vd: Using hardware decoding (videotoolbox).
+[mpv] tracks: video#1[-/-] sel=true | audio#1[Main Audio · Stereo/eng] sel=true | audio#2[Director Commentary/eng] sel=false | sub#1[中文（简体）/zho] sel=true
+[mpv] cplayer: AO: [coreaudio] 48000Hz stereo 2ch floatp
+[mvk-info] Created 3 swapchain images with size (1660, 1616) and contents scale 2.0 in layer FilemanUI.MPVKitMetalLayer: FilemanUI.MPVCanvasView
+[mpv] cplayer: VO: [gpu-next] 3840x2160 videotoolbox[nv12]
+FILEMAN_READY window=22664
+
+Engine configuration: vo=gpu-next, gpu-api=vulkan, gpu-context=moltenvk, hwdec=auto-safe,
+embedded subtitle selected automatically (slang=zho,chi,eng,und), pause at 4.6 s for the QA screenshot.

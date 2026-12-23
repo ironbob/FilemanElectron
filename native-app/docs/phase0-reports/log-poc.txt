@@ -1,0 +1,1 @@
+FILEMAN_LOG_METRICS bytes=52428800 lines=409600 chunks=50 load_ms=5390 avg_fps=59.0 frames=103 elapsed_ms=1745 max_frame_gap_ms=34.9 display_hz=60

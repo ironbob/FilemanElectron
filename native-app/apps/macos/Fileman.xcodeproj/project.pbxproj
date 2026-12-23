@@ -1,0 +1,444 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		01FCC082B24657BA3BB1047F /* FilemanApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2D0D2DA0FC1AC039991B9CA /* FilemanApp.swift */; };
+		1542B686E468C495F88306A4 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3EE920A7E899679F5AFEBD82 /* main.swift */; };
+		5AA344D606E4206EE65B563F /* FilemanHost in Frameworks */ = {isa = PBXBuildFile; productRef = 324D3BBA221C065269DDEAE7 /* FilemanHost */; };
+		60A5EEDF53FDD47FF39EC17B /* FilemanUI in Frameworks */ = {isa = PBXBuildFile; productRef = 526DE029F861EC9C5066CD67 /* FilemanUI */; };
+		703A62E516051C48BFE61CDD /* FilemanCoreFFI in Frameworks */ = {isa = PBXBuildFile; productRef = E7E829EC67419E81564CC72F /* FilemanCoreFFI */; };
+		70E38BF567904ECF90341943 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 156AAAB399F2B95CBA95F81E /* Localizable.xcstrings */; };
+		718D5F61E95DD8A107EE488C /* coastline-4k-hevc.mkv in Resources */ = {isa = PBXBuildFile; fileRef = 22ACBA7334ABFDB4B0F0A672 /* coastline-4k-hevc.mkv */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		156AAAB399F2B95CBA95F81E /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		22ACBA7334ABFDB4B0F0A672 /* coastline-4k-hevc.mkv */ = {isa = PBXFileReference; path = "coastline-4k-hevc.mkv"; sourceTree = "<group>"; };
+		3EE920A7E899679F5AFEBD82 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
+		49B5261FD8F063CDEBC9A259 /* FilemanHost */ = {isa = PBXFileReference; lastKnownFileType = folder; name = FilemanHost; path = Packages/FilemanHost; sourceTree = SOURCE_ROOT; };
+		7CD10C54969911959C73D849 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		99E0C7B8E8DDD67EA210D329 /* FilemanCoreFFI */ = {isa = PBXFileReference; lastKnownFileType = folder; name = FilemanCoreFFI; path = Packages/FilemanCoreFFI; sourceTree = SOURCE_ROOT; };
+		C6D55BBB9B0B54BE1941197E /* FilemanUI */ = {isa = PBXFileReference; lastKnownFileType = folder; name = FilemanUI; path = Packages/FilemanUI; sourceTree = SOURCE_ROOT; };
+		D2D0D2DA0FC1AC039991B9CA /* FilemanApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilemanApp.swift; sourceTree = "<group>"; };
+		E9316F62B5A3354025C197C2 /* Fileman.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Fileman.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		A7C762F5D7CCDC10B396FEA6 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				703A62E516051C48BFE61CDD /* FilemanCoreFFI in Frameworks */,
+				5AA344D606E4206EE65B563F /* FilemanHost in Frameworks */,
+				60A5EEDF53FDD47FF39EC17B /* FilemanUI in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		0783A800D77F52FB2430FEA8 /* Samples */ = {
+			isa = PBXGroup;
+			children = (
+				22ACBA7334ABFDB4B0F0A672 /* coastline-4k-hevc.mkv */,
+			);
+			path = Samples;
+			sourceTree = "<group>";
+		};
+		1134CD133F2A9D3AF9EF3E93 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				156AAAB399F2B95CBA95F81E /* Localizable.xcstrings */,
+				0783A800D77F52FB2430FEA8 /* Samples */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		3ABEA4F81A6C4213BD72C6FF /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				99E0C7B8E8DDD67EA210D329 /* FilemanCoreFFI */,
+				49B5261FD8F063CDEBC9A259 /* FilemanHost */,
+				C6D55BBB9B0B54BE1941197E /* FilemanUI */,
+			);
+			path = Packages;
+			sourceTree = "<group>";
+		};
+		96E6D15ABF41A00C1B9DBFFE /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				E9316F62B5A3354025C197C2 /* Fileman.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		97E9990A7A9688B3E67C4E34 = {
+			isa = PBXGroup;
+			children = (
+				F18826B7AE72A6739FC25A70 /* FilemanApp */,
+				3ABEA4F81A6C4213BD72C6FF /* Packages */,
+				1134CD133F2A9D3AF9EF3E93 /* Resources */,
+				96E6D15ABF41A00C1B9DBFFE /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		F18826B7AE72A6739FC25A70 /* FilemanApp */ = {
+			isa = PBXGroup;
+			children = (
+				D2D0D2DA0FC1AC039991B9CA /* FilemanApp.swift */,
+				7CD10C54969911959C73D849 /* Info.plist */,
+				3EE920A7E899679F5AFEBD82 /* main.swift */,
+			);
+			path = FilemanApp;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		5C849BD7D9C189F2E7843A81 /* Fileman */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 18A4D449FD13901894B80A2F /* Build configuration list for PBXNativeTarget "Fileman" */;
+			buildPhases = (
+				6C15449074CD2EFA060C180C /* Sources */,
+				FCC3A9FC522ABB36F1208252 /* Resources */,
+				A7C762F5D7CCDC10B396FEA6 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Fileman;
+			packageProductDependencies = (
+				E7E829EC67419E81564CC72F /* FilemanCoreFFI */,
+				324D3BBA221C065269DDEAE7 /* FilemanHost */,
+				526DE029F861EC9C5066CD67 /* FilemanUI */,
+			);
+			productName = Fileman;
+			productReference = E9316F62B5A3354025C197C2 /* Fileman.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		C002C35AB19FB9D9E801CFA4 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 2600;
+				TargetAttributes = {
+					5C849BD7D9C189F2E7843A81 = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = E7B91060D38BE17D4A3FAE9D /* Build configuration list for PBXProject "Fileman" */;
+			developmentRegion = "zh-Hans";
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+				"zh-Hans",
+			);
+			mainGroup = 97E9990A7A9688B3E67C4E34;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				B1CFC886E4C1DF9E44E6A977 /* XCRemoteSwiftPackageReference "CodeEditTextView" */,
+				C20DFBAA8F54CCD125F7EFEB /* XCRemoteSwiftPackageReference "MPVKit" */,
+				3B937D54BC97785A312AB935 /* XCLocalSwiftPackageReference "Packages/FilemanCoreFFI" */,
+				12E3392919A5C5B11D20B6D6 /* XCLocalSwiftPackageReference "Packages/FilemanHost" */,
+				C7D1755E26643E1CFA9368F2 /* XCLocalSwiftPackageReference "Packages/FilemanUI" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 96E6D15ABF41A00C1B9DBFFE /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				5C849BD7D9C189F2E7843A81 /* Fileman */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		FCC3A9FC522ABB36F1208252 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				70E38BF567904ECF90341943 /* Localizable.xcstrings in Resources */,
+				718D5F61E95DD8A107EE488C /* coastline-4k-hevc.mkv in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		6C15449074CD2EFA060C180C /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				01FCC082B24657BA3BB1047F /* FilemanApp.swift in Sources */,
+				1542B686E468C495F88306A4 /* main.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		21DE33B9C04E288A3BA1327D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		250A79F8E6F9175930E6CC09 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_HARDENED_RUNTIME = NO;
+				INFOPLIST_FILE = FilemanApp/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Fileman;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
+				INFOPLIST_KEY_LSMinimumSystemVersion = 26.0;
+				INFOPLIST_KEY_NSHighResolutionCapable = YES;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Fileman Native Phase 0";
+				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.fileman.native;
+				PRODUCT_NAME = Fileman;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		26FBF8D22B3FB7042A066002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		D58F54C5C76403B2775046E3 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_HARDENED_RUNTIME = NO;
+				INFOPLIST_FILE = FilemanApp/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Fileman;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
+				INFOPLIST_KEY_LSMinimumSystemVersion = 26.0;
+				INFOPLIST_KEY_NSHighResolutionCapable = YES;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Fileman Native Phase 0";
+				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.fileman.native;
+				PRODUCT_NAME = Fileman;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		18A4D449FD13901894B80A2F /* Build configuration list for PBXNativeTarget "Fileman" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D58F54C5C76403B2775046E3 /* Debug */,
+				250A79F8E6F9175930E6CC09 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		E7B91060D38BE17D4A3FAE9D /* Build configuration list for PBXProject "Fileman" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				21DE33B9C04E288A3BA1327D /* Debug */,
+				26FBF8D22B3FB7042A066002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		12E3392919A5C5B11D20B6D6 /* XCLocalSwiftPackageReference "Packages/FilemanHost" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/FilemanHost;
+		};
+		3B937D54BC97785A312AB935 /* XCLocalSwiftPackageReference "Packages/FilemanCoreFFI" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/FilemanCoreFFI;
+		};
+		C7D1755E26643E1CFA9368F2 /* XCLocalSwiftPackageReference "Packages/FilemanUI" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/FilemanUI;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		B1CFC886E4C1DF9E44E6A977 /* XCRemoteSwiftPackageReference "CodeEditTextView" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/CodeEditApp/CodeEditTextView.git";
+			requirement = {
+				kind = exactVersion;
+				version = 0.9.1;
+			};
+		};
+		C20DFBAA8F54CCD125F7EFEB /* XCRemoteSwiftPackageReference "MPVKit" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/mpvkit/MPVKit.git";
+			requirement = {
+				kind = exactVersion;
+				version = 1.1.1;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		324D3BBA221C065269DDEAE7 /* FilemanHost */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = FilemanHost;
+		};
+		526DE029F861EC9C5066CD67 /* FilemanUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = FilemanUI;
+		};
+		E7E829EC67419E81564CC72F /* FilemanCoreFFI */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = FilemanCoreFFI;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = C002C35AB19FB9D9E801CFA4 /* Project object */;
+}

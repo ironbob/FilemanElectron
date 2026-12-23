@@ -1,0 +1,13 @@
+# Native app build artifacts
+core/target/
+apps/macos/DerivedData/
+apps/macos/build/
+apps/macos/*.xcworkspace/xcuserdata/
+apps/macos/*.xcodeproj/xcuserdata/
+apps/macos/*.xcodeproj/project.xcworkspace/xcuserdata/
+*.xcframework
+.DS_Store
+*.xcuserstate
+.playwright/
+apps/macos/Packages/*/.build/
+apps/macos/Packages/*/.swiftpm/

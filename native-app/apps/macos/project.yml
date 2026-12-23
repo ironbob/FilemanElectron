@@ -1,0 +1,67 @@
+name: Fileman
+options:
+  bundleIdPrefix: com.fileman.native
+  deploymentTarget:
+    macOS: "26.0"
+  createIntermediateGroups: true
+  developmentLanguage: zh-Hans
+  xcodeVersion: "26.0"
+
+packages:
+  FilemanCoreFFI:
+    path: Packages/FilemanCoreFFI
+  FilemanHost:
+    path: Packages/FilemanHost
+  FilemanUI:
+    path: Packages/FilemanUI
+  MPVKit:
+    url: https://github.com/mpvkit/MPVKit.git
+    exactVersion: 1.1.1
+  CodeEditTextView:
+    url: https://github.com/CodeEditApp/CodeEditTextView.git
+    exactVersion: 0.9.1
+
+targets:
+  Fileman:
+    type: application
+    platform: macOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: FilemanApp
+      - path: Resources
+    dependencies:
+      - package: FilemanCoreFFI
+      - package: FilemanHost
+      - package: FilemanUI
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.fileman.native
+        PRODUCT_NAME: Fileman
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "6.0"
+        MACOSX_DEPLOYMENT_TARGET: "26.0"
+        ENABLE_HARDENED_RUNTIME: NO
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_IDENTITY: "-"
+        DEVELOPMENT_TEAM: ""
+        INFOPLIST_KEY_CFBundleDisplayName: Fileman
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.utilities
+        INFOPLIST_KEY_NSHumanReadableCopyright: "Fileman Native Phase 0"
+        INFOPLIST_KEY_NSPrincipalClass: NSApplication
+        INFOPLIST_KEY_NSHighResolutionCapable: true
+        INFOPLIST_KEY_LSMinimumSystemVersion: "26.0"
+    info:
+      path: FilemanApp/Info.plist
+      properties:
+        CFBundleDisplayName: Fileman
+        CFBundleName: Fileman
+        LSApplicationCategoryType: public.app-category.utilities
+        NSHighResolutionCapable: true
+        NSPrincipalClass: NSApplication
+        NSMainNibFile: ""
+        CFBundleDevelopmentRegion: zh-Hans
+        CFBundleLocalizations:
+          - zh-Hans
+          - en
+        NSHumanReadableCopyright: "Fileman Native Phase 0"
