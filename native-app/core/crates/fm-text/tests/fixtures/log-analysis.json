@@ -1,0 +1,637 @@
+{
+  "lines": [
+    "2026-12-26T12:00:00Z INFO user connected 127.0.0.1",
+    "😀 WARN ERROR test",
+    "debug error01",
+    "",
+    "FATAL: 套接字",
+    "error",
+    "ERROR",
+    "info healthy",
+    "😀 Exception: 192.0.2.1",
+    "BIZFLOW job=123",
+    "TRACE",
+    "失败",
+    "WARN old",
+    "End"
+  ],
+  "vocabulary": {
+    "error": [
+      "error",
+      "err",
+      "fatal",
+      "critical",
+      "severe",
+      "exception",
+      "panic"
+    ],
+    "warn": [
+      "warn",
+      "warning",
+      "caution"
+    ],
+    "info": [
+      "info",
+      "information",
+      "notice",
+      "log"
+    ],
+    "debug": [
+      "debug",
+      "trace",
+      "verbose",
+      "finest",
+      "fine",
+      "finer"
+    ]
+  },
+  "levels": {
+    "custom": [
+      "bizflow"
+    ]
+  },
+  "filters": [
+    {
+      "expression": "co(error)",
+      "matches": [
+        2,
+        3,
+        6,
+        7
+      ]
+    },
+    {
+      "expression": "CO(error)",
+      "matches": [
+        3,
+        6
+      ]
+    },
+    {
+      "expression": "eq(error)",
+      "matches": [
+        6,
+        7
+      ]
+    },
+    {
+      "expression": "EQ(error)",
+      "matches": [
+        6
+      ]
+    },
+    {
+      "expression": "word(error)",
+      "matches": [
+        2,
+        6,
+        7
+      ]
+    },
+    {
+      "expression": "WORD(error)",
+      "matches": [
+        6
+      ]
+    },
+    {
+      "expression": "reg(^err)",
+      "matches": [
+        6,
+        7
+      ]
+    },
+    {
+      "expression": "REG(^err)",
+      "matches": [
+        6
+      ]
+    },
+    {
+      "expression": "reg(\\d{1,3}\\.\\d+)",
+      "matches": [
+        1,
+        9
+      ]
+    },
+    {
+      "expression": "co(失败)",
+      "matches": [
+        12
+      ]
+    },
+    {
+      "expression": "level(error,warn)",
+      "matches": [
+        2,
+        5,
+        6,
+        7,
+        9,
+        13
+      ]
+    },
+    {
+      "expression": "level(debug)",
+      "matches": [
+        3,
+        11
+      ]
+    },
+    {
+      "expression": "level(custom)",
+      "matches": [
+        10
+      ]
+    },
+    {
+      "expression": "lines(1)",
+      "matches": [
+        1
+      ]
+    },
+    {
+      "expression": "lines(3-8)",
+      "matches": [
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ]
+    },
+    {
+      "expression": "not co(error) and lines(1-3)",
+      "matches": [
+        1
+      ]
+    },
+    {
+      "expression": "co(info) or co(error) and co(warn)",
+      "matches": [
+        1,
+        2,
+        8
+      ]
+    },
+    {
+      "expression": "(co(info) or co(error)) and not co(healthy)",
+      "matches": [
+        1,
+        2,
+        3,
+        6,
+        7
+      ]
+    },
+    {
+      "expression": "not (co(debug) or co(job))",
+      "matches": [
+        1,
+        2,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        11,
+        12,
+        13,
+        14
+      ]
+    },
+    {
+      "expression": "level(error) and not lines(4-6)",
+      "matches": [
+        2,
+        7,
+        9
+      ]
+    }
+  ],
+  "invalid": [
+    "lines(abc)",
+    "lines(9-3)",
+    "level()",
+    "co(foo) and",
+    "bad(log)",
+    "co(no end",
+    "(lines(3)"
+  ],
+  "context": [
+    {
+      "options": {
+        "invert": false,
+        "contextBefore": 1,
+        "contextAfter": 1
+      },
+      "visible": [
+        -1,
+        2,
+        -3,
+        -4,
+        5,
+        6,
+        7,
+        -8,
+        9,
+        -10
+      ]
+    },
+    {
+      "options": {
+        "invert": true,
+        "contextBefore": 1,
+        "contextAfter": 2
+      },
+      "visible": [
+        1,
+        -2,
+        3,
+        4,
+        -5,
+        -6,
+        -7,
+        8,
+        -9,
+        10,
+        11,
+        12,
+        13,
+        14
+      ]
+    },
+    {
+      "options": {
+        "invert": false,
+        "contextBefore": 3,
+        "contextAfter": 0
+      },
+      "visible": [
+        -1,
+        2,
+        -3,
+        -4,
+        5,
+        6,
+        7,
+        -8,
+        9
+      ]
+    }
+  ],
+  "schemes": [
+    {
+      "scheme": {
+        "type": "fileman-color-scheme",
+        "version": 1,
+        "name": "日志级别",
+        "rules": [
+          {
+            "matchType": "word",
+            "value": "ERROR",
+            "scope": "line",
+            "colorKey": "red"
+          },
+          {
+            "matchType": "word",
+            "value": "WARN",
+            "scope": "line",
+            "colorKey": "orange"
+          },
+          {
+            "matchType": "word",
+            "value": "INFO",
+            "scope": "fragment",
+            "colorKey": "cyan"
+          },
+          {
+            "matchType": "word",
+            "value": "DEBUG",
+            "scope": "fragment",
+            "colorKey": "gray"
+          }
+        ]
+      },
+      "colors": [
+        {
+          "lineClass": null,
+          "fragments": [
+            {
+              "start": 21,
+              "end": 25,
+              "className": "fma-hl-frag-cyan"
+            }
+          ]
+        },
+        {
+          "lineClass": "fma-hl-line-red",
+          "fragments": []
+        },
+        {
+          "lineClass": null,
+          "fragments": [
+            {
+              "start": 0,
+              "end": 5,
+              "className": "fma-hl-frag-gray"
+            }
+          ]
+        },
+        {
+          "lineClass": null,
+          "fragments": []
+        },
+        {
+          "lineClass": null,
+          "fragments": []
+        },
+        {
+          "lineClass": "fma-hl-line-red",
+          "fragments": []
+        },
+        {
+          "lineClass": "fma-hl-line-red",
+          "fragments": []
+        },
+        {
+          "lineClass": null,
+          "fragments": [
+            {
+              "start": 0,
+              "end": 4,
+              "className": "fma-hl-frag-cyan"
+            }
+          ]
+        },
+        {
+          "lineClass": null,
+          "fragments": []
+        },
+        {
+          "lineClass": null,
+          "fragments": []
+        },
+        {
+          "lineClass": null,
+          "fragments": []
+        },
+        {
+          "lineClass": null,
+          "fragments": []
+        },
+        {
+          "lineClass": "fma-hl-line-orange",
+          "fragments": []
+        },
+        {
+          "lineClass": null,
+          "fragments": []
+        }
+      ]
+    },
+    {
+      "scheme": {
+        "type": "fileman-color-scheme",
+        "version": 1,
+        "name": "通用增强",
+        "rules": [
+          {
+            "matchType": "regex",
+            "value": "\\d{4}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}:\\d{2}(?:[.,]\\d+)?(?:Z|[+-]\\d{2}:?\\d{2})?",
+            "scope": "fragment",
+            "colorKey": "blue"
+          },
+          {
+            "matchType": "regex",
+            "value": "\\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\\b",
+            "scope": "fragment",
+            "colorKey": "purple"
+          },
+          {
+            "matchType": "regex",
+            "value": "\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b",
+            "scope": "fragment",
+            "colorKey": "cyan"
+          },
+          {
+            "matchType": "word",
+            "value": "Exception",
+            "scope": "line",
+            "colorKey": "red"
+          }
+        ]
+      },
+      "colors": [
+        {
+          "lineClass": null,
+          "fragments": [
+            {
+              "start": 0,
+              "end": 20,
+              "className": "fma-hl-frag-blue"
+            },
+            {
+              "start": 41,
+              "end": 50,
+              "className": "fma-hl-frag-cyan"
+            }
+          ]
+        },
+        {
+          "lineClass": null,
+          "fragments": []
+        },
+        {
+          "lineClass": null,
+          "fragments": []
+        },
+        {
+          "lineClass": null,
+          "fragments": []
+        },
+        {
+          "lineClass": null,
+          "fragments": []
+        },
+        {
+          "lineClass": null,
+          "fragments": []
+        },
+        {
+          "lineClass": null,
+          "fragments": []
+        },
+        {
+          "lineClass": null,
+          "fragments": []
+        },
+        {
+          "lineClass": "fma-hl-line-red",
+          "fragments": [
+            {
+              "start": 14,
+              "end": 23,
+              "className": "fma-hl-frag-cyan"
+            }
+          ]
+        },
+        {
+          "lineClass": null,
+          "fragments": []
+        },
+        {
+          "lineClass": null,
+          "fragments": []
+        },
+        {
+          "lineClass": null,
+          "fragments": []
+        },
+        {
+          "lineClass": null,
+          "fragments": []
+        },
+        {
+          "lineClass": null,
+          "fragments": []
+        }
+      ]
+    },
+    {
+      "scheme": {
+        "type": "fileman-color-scheme",
+        "version": 1,
+        "name": "优先级",
+        "rules": [
+          {
+            "matchType": "contains",
+            "value": "ERROR",
+            "scope": "line",
+            "colorKey": "blue"
+          },
+          {
+            "matchType": "word",
+            "value": "WARN",
+            "scope": "line",
+            "colorKey": "yellow"
+          },
+          {
+            "matchType": "word",
+            "value": "error",
+            "scope": "fragment",
+            "colorKey": "red"
+          },
+          {
+            "matchType": "contains",
+            "value": "err",
+            "scope": "fragment",
+            "colorKey": "green"
+          },
+          {
+            "matchType": "regex",
+            "value": "job=\\d+",
+            "scope": "fragment",
+            "colorKey": "purple"
+          },
+          {
+            "matchType": "equals",
+            "value": "TRACE",
+            "scope": "line",
+            "colorKey": "gray"
+          }
+        ]
+      },
+      "colors": [
+        {
+          "lineClass": null,
+          "fragments": []
+        },
+        {
+          "lineClass": "fma-hl-line-blue",
+          "fragments": [
+            {
+              "start": 8,
+              "end": 13,
+              "className": "fma-hl-frag-red"
+            }
+          ]
+        },
+        {
+          "lineClass": "fma-hl-line-blue",
+          "fragments": [
+            {
+              "start": 6,
+              "end": 9,
+              "className": "fma-hl-frag-green"
+            }
+          ]
+        },
+        {
+          "lineClass": null,
+          "fragments": []
+        },
+        {
+          "lineClass": null,
+          "fragments": []
+        },
+        {
+          "lineClass": "fma-hl-line-blue",
+          "fragments": [
+            {
+              "start": 0,
+              "end": 5,
+              "className": "fma-hl-frag-red"
+            }
+          ]
+        },
+        {
+          "lineClass": "fma-hl-line-blue",
+          "fragments": [
+            {
+              "start": 0,
+              "end": 5,
+              "className": "fma-hl-frag-red"
+            }
+          ]
+        },
+        {
+          "lineClass": null,
+          "fragments": []
+        },
+        {
+          "lineClass": null,
+          "fragments": []
+        },
+        {
+          "lineClass": null,
+          "fragments": [
+            {
+              "start": 8,
+              "end": 15,
+              "className": "fma-hl-frag-purple"
+            }
+          ]
+        },
+        {
+          "lineClass": "fma-hl-line-gray",
+          "fragments": []
+        },
+        {
+          "lineClass": null,
+          "fragments": []
+        },
+        {
+          "lineClass": "fma-hl-line-yellow",
+          "fragments": []
+        },
+        {
+          "lineClass": null,
+          "fragments": []
+        }
+      ]
+    }
+  ]
+}

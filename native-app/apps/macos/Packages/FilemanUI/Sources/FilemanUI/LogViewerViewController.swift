@@ -18,7 +18,7 @@ final class LogViewerViewController: NSViewController, OverlayLifecycle {
     var onClose: (() -> Void)?
     var onReady: (() -> Void)?
 
-    private let core: FilemanCoreClient
+    private let core: DemoCoreClient
     private let fileName: String
     private let targetBytes: Int
     private let autoBenchmark: Bool
@@ -67,7 +67,7 @@ final class LogViewerViewController: NSViewController, OverlayLifecycle {
     private var pendingAutoBenchmark = false
     private var readyNotified = false
 
-    init(core: FilemanCoreClient, fileName: String, targetBytes: Int, autoBenchmark: Bool) {
+    init(core: DemoCoreClient, fileName: String, targetBytes: Int, autoBenchmark: Bool) {
         self.core = core
         self.fileName = fileName
         self.targetBytes = targetBytes

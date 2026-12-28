@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import FilemanCoreFFI
 import Foundation
@@ -13,7 +14,54 @@ public final class TaskCenter: ObservableObject {
     @Published public private(set) var pendingCount: Int = 0
     @Published public private(set) var speedHistory: [String: [Double]] = [:]
 
+    @Published public private(set) var queuePaused = false
     public var onUpdate: (() -> Void)?
+
+    private var submissions = 0
+    public var hasUnfinishedFileOperations: Bool {
+        canManage && (submissions > 0 || hasActiveTasks || (core as? LiveFilemanCore)?.hasActiveTasks == true)
+    }
+
+    // Register before scheduling async work so even an immediate Cmd-Q is safe.
+    func submit(_ action: @escaping @MainActor () async -> Void) {
+        submissions += 1
+        Task {
+            defer { submissions -= 1 }
+            await action()
+        }
+    }
+
+    var canManage: Bool { !(core is DemoCoreClient) }
+    func canRetry(_ task: FileTaskSnapshot) -> Bool {
+        (task.status == .failed || task.status == .cancelled) && (core as? LiveFilemanCore)?.canRetry(task.id) == true
+    }
+
+    func retry(_ task: FileTaskSnapshot) {
+        guard let live = core as? LiveFilemanCore, canRetry(task) else { return }
+        submit {
+            defer { NotificationCenter.default.post(name: .filemanMetadataChanged, object: nil) }
+            do { _ = try await live.retry(task.id) }
+            catch CoreError.cancelled { return }
+            catch {
+                let alert = NSAlert()
+                alert.messageText = L10n.t("native.file.failed")
+                if case CoreError.io(let detail) = error {
+                    alert.informativeText = task.opType == .appInstall ? InstallIssue.message(detail) : detail
+                }
+                else { alert.informativeText = error.localizedDescription }
+                alert.runModal()
+            }
+        }
+    }
+
+    func cancel(_ id: String) { core.cancelTask(id) }
+    func toggleQueue() {
+        do {
+            try core.setPaused(!queuePaused)
+            queuePaused.toggle()
+        } catch { return }
+    }
+    func clearHistory() { try? core.clearHistory() }
 
     private let core: FilemanCoreClient
     private var streamTask: Task<Void, Never>?
@@ -51,7 +99,7 @@ public final class TaskCenter: ObservableObject {
     }
 
     public var completedTasks: [FileTaskSnapshot] {
-        tasks.filter { $0.status == .completed }
+        tasks.filter { $0.status != .running && $0.status != .pending }
     }
 
     public var activeTasks: [FileTaskSnapshot] {
@@ -78,7 +126,7 @@ public final class TaskCenter: ObservableObject {
         if totalBytes > 0 {
             overallProgress = min(1, max(0, Double(transferred) / Double(totalBytes)))
         } else {
-            overallProgress = pending.isEmpty ? 1 : 0
+            overallProgress = 0
         }
 
         var history = speedHistory

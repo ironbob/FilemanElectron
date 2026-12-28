@@ -1,0 +1,7 @@
+Built FilemanCoreFFI.xcframework (dev) in 2s
+  Swift:       /Users/wtb/work_space/FilemanElectron/native-app/apps/macos/Packages/FilemanCoreFFI/Generated/Swift/fm_ffi.swift
+  XCFramework: /Users/wtb/work_space/FilemanElectron/native-app/apps/macos/Packages/FilemanCoreFFI/Generated/FilemanCoreFFI.xcframework
+FilemanCoreFFI.xcframework/macos-arm64/Headers/fm_ffiFFI.h
+FilemanCoreFFI.xcframework/macos-arm64/Headers/module.modulemap
+FilemanCoreFFI.xcframework/macos-arm64/libfm_ffi.a
+swiftc -typecheck Probe.swift + Generated/Swift/fm_ffi.swift exit=0

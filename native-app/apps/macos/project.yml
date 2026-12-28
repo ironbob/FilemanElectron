@@ -33,6 +33,34 @@ targets:
       - package: FilemanCoreFFI
       - package: FilemanHost
       - package: FilemanUI
+    postBuildScripts:
+      - name: Embed device and archive tools
+        basedOnDependencyAnalysis: false
+        inputFiles:
+          - $(SRCROOT)/DerivedData/smb-deps/universal/lib/libsmb2.7.dylib
+          - $(SRCROOT)/DerivedData/smb-deps/universal/COPYING
+          - $(SRCROOT)/DerivedData/smb-deps/universal/LICENCE-LGPL-2.1.txt
+          - $(SRCROOT)/DerivedData/sevenzip-deps/7zz
+          - $(SRCROOT)/DerivedData/sevenzip-deps/License.txt
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(FRAMEWORKS_FOLDER_PATH)/libsmb2.7.dylib
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/libsmb2/COPYING
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/libsmb2/LICENCE-LGPL-2.1.txt
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/7zz
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/7zip/License.txt
+        script: |
+          set -eu
+          mkdir -p "$(dirname "$SCRIPT_OUTPUT_FILE_0")" "$(dirname "$SCRIPT_OUTPUT_FILE_1")"
+          cp -L "$SCRIPT_INPUT_FILE_0" "$SCRIPT_OUTPUT_FILE_0"
+          cp "$SCRIPT_INPUT_FILE_1" "$SCRIPT_OUTPUT_FILE_1"
+          cp "$SCRIPT_INPUT_FILE_2" "$SCRIPT_OUTPUT_FILE_2"
+          codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --timestamp=none "$SCRIPT_OUTPUT_FILE_0"
+          mkdir -p "$(dirname "$SCRIPT_OUTPUT_FILE_3")" "$(dirname "$SCRIPT_OUTPUT_FILE_4")"
+          cp "$SCRIPT_INPUT_FILE_3" "$SCRIPT_OUTPUT_FILE_3"
+          cp "$SCRIPT_INPUT_FILE_4" "$SCRIPT_OUTPUT_FILE_4"
+          codesign --force --options runtime --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --timestamp=none "$SCRIPT_OUTPUT_FILE_3"
+          "$SRCROOT/../../scripts/embed-mobile-tools.sh"
+          PATH="/opt/homebrew/bin:/usr/local/bin:$PATH" "${NODE_BINARY:-node}" "$SRCROOT/../../scripts/bundle-monaco.mjs"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.fileman.native
@@ -47,7 +75,7 @@ targets:
         DEVELOPMENT_TEAM: ""
         INFOPLIST_KEY_CFBundleDisplayName: Fileman
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.utilities
-        INFOPLIST_KEY_NSHumanReadableCopyright: "Fileman Native Phase 0"
+        INFOPLIST_KEY_NSHumanReadableCopyright: "Fileman Native"
         INFOPLIST_KEY_NSPrincipalClass: NSApplication
         INFOPLIST_KEY_NSHighResolutionCapable: true
         INFOPLIST_KEY_LSMinimumSystemVersion: "26.0"
@@ -56,6 +84,9 @@ targets:
       properties:
         CFBundleDisplayName: Fileman
         CFBundleName: Fileman
+        CFBundleIconFile: Fileman.icns
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         LSApplicationCategoryType: public.app-category.utilities
         NSHighResolutionCapable: true
         NSPrincipalClass: NSApplication
@@ -64,4 +95,4 @@ targets:
         CFBundleLocalizations:
           - zh-Hans
           - en
-        NSHumanReadableCopyright: "Fileman Native Phase 0"
+        NSHumanReadableCopyright: "Fileman Native"

@@ -8,6 +8,7 @@ private extension NSToolbarItem.Identifier {
     static let navGroup = NSToolbarItem.Identifier("Fileman.navGroup")
     static let viewGroup = NSToolbarItem.Identifier("Fileman.viewGroup")
     static let sortMenu = NSToolbarItem.Identifier("Fileman.sortMenu")
+    static let compareFiles = NSToolbarItem.Identifier("Fileman.compare")
     static let dualPane = NSToolbarItem.Identifier("Fileman.dualPane")
     static let search = NSToolbarItem.Identifier("Fileman.search")
     static let taskCapsule = NSToolbarItem.Identifier("Fileman.taskCapsule")
@@ -22,7 +23,7 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
     private let launchConfig: LaunchConfiguration
 
     private let sidebarViewController: SidebarViewController
-    private let workspaceViewController: WorkspaceViewController
+    let workspaceViewController: WorkspaceViewController
     private let inspectorViewController: InspectorViewController
     private var splitViewController: MainSplitViewController!
 
@@ -30,6 +31,7 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
     private var navGroupItem: NSToolbarItemGroup?
     private var viewGroupItem: NSToolbarItemGroup?
     private var sortItem: NSMenuToolbarItem?
+    private var compareItem: NSToolbarItem?
     private var dualPaneItem: NSToolbarItem?
     private var searchItem: NSSearchToolbarItem?
     private var capsuleView: TaskProgressCapsule?
@@ -39,6 +41,27 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
     private var readyWorkItem: DispatchWorkItem?
 
     public var onOpenSettings: (() -> Void)?
+    public var createTabWindow: ((WorkspaceBootstrap) -> MainWindowController?)? {
+        get { workspaceViewController.createTabWindow }
+        set { workspaceViewController.createTabWindow = newValue }
+    }
+    public var session: Data? { workspaceViewController.session }
+    public var canClose: (() -> Bool)?
+    public func confirmPictureChanges() -> Bool {
+        workspaceViewController.confirmPictureChanges(workspaceViewController.tabs)
+    }
+
+    public func windowShouldClose(_ sender: NSWindow) -> Bool {
+        (canClose?() ?? true) && confirmPictureChanges()
+    }
+    public var onClosed: (() -> Void)?
+    public func windowWillClose(_ notification: Notification) {
+        readyWorkItem?.cancel()
+        workspaceViewController.windowWillClose()
+        for info in Array(workspaceViewController.infoWindows.values) { info.close() }
+        quickJumpController?.closePanel()
+        onClosed?()
+    }
 
     public init(
         core: FilemanCoreClient,
@@ -55,6 +78,7 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
         self.sidebarViewController = SidebarViewController()
         self.workspaceViewController = WorkspaceViewController(
             core: core,
+            taskCenter: taskCenter,
             bootstrap: bootstrap,
             iconProvider: iconProvider,
             launchConfig: launchConfig
@@ -89,6 +113,7 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
         window.center()
         self.window = window
 
+        inspectorViewController.workspace = workspaceViewController
         splitViewController = MainSplitViewController(
             sidebar: sidebarViewController,
             workspace: workspaceViewController,
@@ -99,8 +124,13 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
         window.setContentSize(UITuning.windowDefaultSize)
         window.center()
 
+        sidebarViewController.workspace = workspaceViewController
         sidebarViewController.onSelectEntry = { [weak self] entry in
             self?.workspaceViewController.openSidebarEntry(entry)
+        }
+        workspaceViewController.onSidebarRefresh = { [weak self] sections in
+            guard let self else { return }
+            self.sidebarViewController.configure(sections: sections, selectedID: self.workspaceViewController.activeState.sidebarID)
         }
         workspaceViewController.onStateChange = { [weak self] state in
             self?.apply(toolbarState: state)
@@ -115,7 +145,7 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
             self?.updateCapsuleTooltip(inspectorVisible: visible)
         }
 
-        let initialSidebarID = launchConfig.openStress ? "fav.stress" : "fav.work"
+        let initialSidebarID = launchConfig.openStress ? "fav.stress" : workspaceViewController.activeState.sidebarID
         sidebarViewController.configure(sections: bootstrap.sections, selectedID: initialSidebarID)
 
         setupToolbar(on: window)
@@ -131,7 +161,6 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
         toolbar.displayMode = .iconOnly
         toolbar.allowsUserCustomization = false
         toolbar.autosavesConfiguration = false
-        toolbar.showsBaselineSeparator = false
         self.toolbar = toolbar
         window.toolbar = toolbar
     }
@@ -159,6 +188,7 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
             .viewGroup,
             .sortMenu,
             .dualPane,
+            .compareFiles,
             .flexibleSpace,
             .search,
             .taskCapsule
@@ -181,6 +211,17 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
             return makeViewGroup()
         case .sortMenu:
             return makeSortItem()
+        case .compareFiles:
+            let item = NSToolbarItem(itemIdentifier: .compareFiles)
+            item.label = L10n.t("native.file.compare")
+            item.toolTip = L10n.t("native.cmp.hint")
+            item.image = NSImage(systemSymbolName: "rectangle.split.2x1", accessibilityDescription: item.label)
+            item.action = #selector(startComparison)
+            item.target = self
+            item.autovalidates = false
+            item.isEnabled = workspaceViewController.canPerform(.compare)
+            compareItem = item
+            return item
         case .dualPane:
             return makeDualPaneItem()
         case .search:
@@ -223,14 +264,16 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
     private func makeViewGroup() -> NSToolbarItemGroup {
         let listTitle = L10n.t("filePane.view.list")
         let gridTitle = L10n.t("filePane.view.grid")
+        let columnsTitle = L10n.t("filePane.view.columns")
         let group = NSToolbarItemGroup(
             itemIdentifier: .viewGroup,
             images: [
                 Symbol.image("list.bullet", pointSize: 14, weight: .regular, description: listTitle),
-                Symbol.image("square.grid.2x2", pointSize: 14, weight: .regular, description: gridTitle)
+                Symbol.image("square.grid.2x2", pointSize: 14, weight: .regular, description: gridTitle),
+                Symbol.image("rectangle.split.3x1", pointSize: 14, weight: .regular, description: columnsTitle)
             ],
             selectionMode: .selectOne,
-            labels: [listTitle, gridTitle],
+            labels: [listTitle, gridTitle, columnsTitle],
             target: self,
             action: #selector(viewGroupAction(_:))
         )
@@ -238,10 +281,11 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
         group.paletteLabel = L10n.t("native.menu.view")
         group.controlRepresentation = .expanded
         group.selectedIndex = 0
-        group.toolTip = "\(listTitle) / \(gridTitle)"
-        if group.subitems.count >= 2 {
+        group.toolTip = "\(listTitle) / \(gridTitle) / \(columnsTitle)"
+        if group.subitems.count >= 3 {
             group.subitems[0].toolTip = listTitle
             group.subitems[1].toolTip = gridTitle
+            group.subitems[2].toolTip = columnsTitle
         }
         viewGroupItem = group
         return group
@@ -287,6 +331,19 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
         field.target = self
         field.action = #selector(searchFieldAction(_:))
         field.sendsSearchStringImmediately = true
+        field.maximumRecents = 20
+        field.recentSearches = UserDefaults.standard.stringArray(forKey: "fileman.searchHistory") ?? []
+        NotificationCenter.default.addObserver(self, selector: #selector(updateRecents), name: .filemanHistoryChanged, object: nil)
+        let history = NSMenu()
+        // AppKit's NSSearchFieldCell recent-search template tags.
+        for (key, tag) in [("history", 1000), ("", 1001), ("empty", 1003)] {
+            let item = NSMenuItem(title: key.isEmpty ? "" : L10n.t("native.search." + key), action: nil, keyEquivalent: "")
+            item.tag = tag
+            history.addItem(item)
+        }
+        let clear = history.addItem(withTitle: L10n.t("native.search.clear"), action: #selector(clearRecentSearches), keyEquivalent: "")
+        clear.target = self
+        field.searchMenuTemplate = history
         field.setAccessibilityLabel(L10n.t("native.search.placeholder"))
         item.preferredWidthForSearchField = 238
         item.resignsFirstResponderWithCancel = true
@@ -332,13 +389,14 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
             navGroupItem.isEnabled = state.canGoBack || state.canGoForward
         }
         if let viewGroupItem {
-            let index = state.viewMode == .list ? 0 : 1
+            let index = state.viewMode == .columns ? 2 : (state.viewMode == .grid ? 1 : 0)
             if viewGroupItem.selectedIndex != index {
                 viewGroupItem.selectedIndex = index
             }
             viewGroupItem.isEnabled = !state.isOverlayOpen
         }
         sortItem?.isEnabled = !state.isOverlayOpen
+        compareItem?.isEnabled = workspaceViewController.canPerform(.compare)
         dualPaneItem?.isEnabled = !state.isOverlayOpen
         dualPaneItem?.toolTip = L10n.t(
             state.rightPaneVisible ? "filePane.toolbar.closeDualPane" : "filePane.toolbar.openDualPane"
@@ -365,7 +423,26 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
 
     // MARK: - Search field
 
+    @objc private func clearRecentSearches() {
+        UserDefaults.standard.set([String](), forKey: "fileman.searchHistory")
+        NotificationCenter.default.post(name: .filemanHistoryChanged, object: nil)
+    }
+
+    @objc private func updateRecents() {
+        searchItem?.searchField.recentSearches = UserDefaults.standard.stringArray(forKey: "fileman.searchHistory") ?? []
+    }
+
     @objc private func searchFieldAction(_ sender: NSSearchField) {
+        if NSApp.currentEvent?.type == .keyDown, let code = NSApp.currentEvent?.keyCode, code == 36 || code == 76 {
+            let term = sender.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !term.isEmpty {
+                var values = UserDefaults.standard.stringArray(forKey: "fileman.searchHistory") ?? []
+                values.removeAll { $0 == term }
+                values.insert(term, at: 0)
+                UserDefaults.standard.set(Array(values.prefix(20)), forKey: "fileman.searchHistory")
+                NotificationCenter.default.post(name: .filemanHistoryChanged, object: nil)
+            }
+        }
         workspaceViewController.setSearchQuery(sender.stringValue)
     }
 
@@ -471,7 +548,7 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
     }
 
     @objc private func viewGroupAction(_ sender: NSToolbarItemGroup) {
-        workspaceViewController.setViewMode(sender.selectedIndex == 1 ? .grid : .list)
+        workspaceViewController.setViewMode(sender.selectedIndex == 2 ? .columns : (sender.selectedIndex == 1 ? .grid : .list))
     }
 
     @objc private func searchFieldSubmitted(_ sender: Any?) {
@@ -480,16 +557,41 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
 
     // MARK: - Menu / responder actions
 
+    @objc public func manageDevices(_ sender: Any?) {
+        guard let live = core as? LiveFilemanCore, let window, window.attachedSheet == nil else { return }
+        DeviceSheet.present(core: live, on: window)
+    }
+
     @objc public func newTabAction(_ sender: Any?) {
         workspaceViewController.newTab()
     }
 
     @objc public func closeTabAction(_ sender: Any?) {
-        workspaceViewController.closeActiveTab()
+        if workspaceViewController.hasOverlay { workspaceViewController.returnFromTool() }
+        else if workspaceViewController.canCloseTab { workspaceViewController.closeActiveTab() }
+        else { window?.performClose(sender) }
+    }
+
+    @objc public func chooseTabAction(_ sender: NSMenuItem) {
+        let workspace = workspaceViewController
+        let count = workspace.tabs.count
+        guard count > 0, !workspace.hasOverlay || workspace.showingTool else { return }
+        let index: Int
+        switch sender.tag {
+        case -1: index = (workspace.activeTabIndex + count - 1) % count
+        case 0: index = (workspace.activeTabIndex + 1) % count
+        case 9: index = count - 1
+        default: index = min(count - 1, sender.tag - 1)
+        }
+        workspace.activateTab(index: index)
     }
 
     @objc public func cycleTabAction(_ sender: Any?) {
         workspaceViewController.cycleTab()
+    }
+
+    @objc public func toggleHorizontalSplitAction(_ sender: Any?) {
+        workspaceViewController.toggleHorizontalSplit()
     }
 
     @objc public func toggleDualPaneAction(_ sender: Any?) {
@@ -498,6 +600,14 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
 
     @objc public func showListAction(_ sender: Any?) {
         workspaceViewController.setViewMode(.list)
+    }
+
+    @objc public func showComparisonHistory(_ sender: Any?) {
+        workspaceViewController.showComparisonHistory()
+    }
+
+    @objc public func showColumnsAction(_ sender: Any?) {
+        workspaceViewController.setViewMode(.columns)
     }
 
     @objc public func showGridAction(_ sender: Any?) {
@@ -548,7 +658,7 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
     }
 
     @objc public func returnToFilePanesAction(_ sender: Any?) {
-        workspaceViewController.closeOverlay()
+        workspaceViewController.returnFromTool()
     }
 
     @objc public func copySelectedPathAction(_ sender: Any?) {
@@ -561,7 +671,13 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
             return
         }
         if workspaceViewController.hasOverlay {
-            workspaceViewController.closeOverlay()
+            if let picture = workspaceViewController.activeTab.tool as? PictureModel {
+                picture.escape()
+            } else if let model = workspaceViewController.activeTab.tool as? ComparisonModel, model.isFolder, model.fileView != nil {
+                model.back()
+            } else {
+                workspaceViewController.returnFromTool()
+            }
             return
         }
         if !workspaceViewController.activeState.query.isEmpty {
@@ -576,10 +692,51 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
         super.cancelOperation(sender)
     }
 
+    @objc public func nextChange(_ sender: Any?) { (workspaceViewController.activeTab.tool as? ComparisonModel)?.step(1) }
+    @objc public func previousChange(_ sender: Any?) { (workspaceViewController.activeTab.tool as? ComparisonModel)?.step(-1) }
+
+    @objc private func startComparison() { workspaceViewController.run(.compare) }
+
+    @objc public func fileCommand(_ sender: NSMenuItem) {
+        guard !(window?.firstResponder is NSTextView) else { return }
+        if let raw = sender.representedObject as? String, let command = FileCommand(rawValue: raw) {
+            workspaceViewController.run(command)
+        }
+    }
+
+    @objc(undo:) public func undoFiles(_ sender: Any?) {
+        guard !(window?.firstResponder is NSTextView) else { return }
+        workspaceViewController.undoFiles()
+    }
+
+    @objc(cut:) public func cutFiles(_ sender: Any?) { workspaceViewController.run(.cut) }
+    @objc(copy:) public func copyFiles(_ sender: Any?) { workspaceViewController.run(.copy) }
+    @objc(paste:) public func pasteFiles(_ sender: Any?) { workspaceViewController.run(.paste) }
+
     public func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(fileCommand(_:)),
+           let raw = menuItem.representedObject as? String, let command = FileCommand(rawValue: raw) {
+            guard !(window?.firstResponder is NSTextView) else { return false }
+            if command == .favorite {
+                menuItem.title = L10n.t(workspaceViewController.isFavorite ? "native.file.unpin" : "native.file.favorite")
+            }
+            if command == .inlinePreview { menuItem.state = workspaceViewController.activeState.inlinePreview ? .on : .off }
+            if let points = command.gridPoints {
+                let state = workspaceViewController.activeState
+                menuItem.state = state.viewMode == .grid && state.iconPoints == points ? .on : .off
+            }
+            if command == .hidden { menuItem.state = workspaceViewController.showHidden ? .on : .off }
+            return workspaceViewController.canPerform(command)
+        }
+        if menuItem.action == #selector(undoFiles(_:)) {
+            return !(window?.firstResponder is NSTextView) && workspaceViewController.canUndoFiles
+        }
+        if menuItem.action == #selector(cutFiles(_:)) { return workspaceViewController.canPerform(.cut) }
+        if menuItem.action == #selector(copyFiles(_:)) { return workspaceViewController.canPerform(.copy) }
+        if menuItem.action == #selector(pasteFiles(_:)) { return workspaceViewController.canPerform(.paste) }
         switch menuItem.action {
         case #selector(closeTabAction(_:)):
-            return workspaceViewController.canCloseTab
+            return true
         case #selector(goBackAction(_:)):
             return lastToolbarState?.canGoBack ?? false
         case #selector(goForwardAction(_:)):
@@ -589,9 +746,23 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
         case #selector(showListAction(_:)):
             menuItem.state = lastToolbarState?.viewMode == .list ? .on : .off
             return !(lastToolbarState?.isOverlayOpen ?? false)
+        case #selector(showComparisonHistory(_:)):
+            return !launchConfig.useMock && !workspaceViewController.hasOverlay
+        case #selector(showColumnsAction(_:)):
+            menuItem.state = lastToolbarState?.viewMode == .columns ? .on : .off
+            return !(lastToolbarState?.isOverlayOpen ?? false)
         case #selector(showGridAction(_:)):
             menuItem.state = lastToolbarState?.viewMode == .grid ? .on : .off
             return !(lastToolbarState?.isOverlayOpen ?? false)
+        case #selector(cycleTabAction(_:)), #selector(chooseTabAction(_:)):
+            return workspaceViewController.canCloseTab && (!workspaceViewController.hasOverlay || workspaceViewController.showingTool)
+        case #selector(previousChange(_:)), #selector(nextChange(_:)):
+            guard let model = workspaceViewController.activeTab.tool as? ComparisonModel else { return false }
+            return model.fileView == nil || model.fileView?.text?.blocks.isEmpty == false
+        case #selector(toggleHorizontalSplitAction(_:)):
+            let tab = workspaceViewController.activeTab
+            menuItem.state = tab.stacked && tab.rightPaneVisible ? .on : .off
+            return !workspaceViewController.hasOverlay
         case #selector(toggleDualPaneAction(_:)):
             return !(lastToolbarState?.isOverlayOpen ?? false)
         case #selector(toggleTaskDrawerAction(_:)):
@@ -600,17 +771,15 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
         case #selector(focusSearchAction(_:)):
             return lastToolbarState?.isSearchEnabled ?? true
         case #selector(showQuickJumpAction(_:)):
-            return !workspaceViewController.hasOverlay
+            return canShowQuickJump
         case #selector(openMediaPOCAction(_:)), #selector(openLogPOCAction(_:)), #selector(openStressPOCAction(_:)):
             return !workspaceViewController.hasOverlay
         case #selector(returnToFilePanesAction(_:)):
             return workspaceViewController.hasOverlay
         case #selector(copySelectedPathAction(_:)):
-            return !workspaceViewController.hasOverlay && !workspaceViewController.activeState.selectedEntries.isEmpty
+            return !workspaceViewController.hasOverlay && !workspaceViewController.activeState.path.isEmpty
         case #selector(newTabAction(_:)):
-            return !workspaceViewController.hasOverlay
-        case #selector(cycleTabAction(_:)):
-            return workspaceViewController.tabs.count > 1
+            return !workspaceViewController.hasOverlay || workspaceViewController.showingTool
         default:
             return true
         }
@@ -618,8 +787,19 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
 
     // MARK: - QuickJump
 
-    private func makeQuickJumpCommands() -> [QuickJumpCommand] {
-        [
+    private var canShowQuickJump: Bool {
+        !workspaceViewController.hasOverlay || workspaceViewController.activeTab.tool is ContentSearchModel
+    }
+
+    func makeQuickJumpCommands() -> [QuickJumpCommand] {
+        if let search = workspaceViewController.activeTab.tool as? ContentSearchModel {
+            return [QuickJumpCommand(id: "search.rerun", title: L10n.t("native.grep.rerun"),
+                                     symbol: "arrow.clockwise") { [weak self, weak search] in
+                guard let search, self?.workspaceViewController.activeTab.tool === search else { return }
+                search.start()
+            }]
+        }
+        var commands = [
             QuickJumpCommand(
                 id: "settings",
                 title: L10n.t("native.quickJump.cmd.settings"),
@@ -630,7 +810,7 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
             QuickJumpCommand(
                 id: "dual",
                 title: L10n.t("native.quickJump.cmd.toggleDual"),
-                symbol: "rectangle.split.2x1"
+                symbol: "rectangle.split.2x1", keywords: ["双栏", "split", "dual pane"]
             ) { [weak self] in
                 self?.workspaceViewController.toggleDualPane()
             },
@@ -654,6 +834,13 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
                 symbol: "list.bullet"
             ) { [weak self] in
                 self?.workspaceViewController.setViewMode(.list)
+            },
+            QuickJumpCommand(
+                id: "columns",
+                title: L10n.t("filePane.view.columns"),
+                symbol: "rectangle.split.3x1", keywords: ["分栏", "多列", "columns"]
+            ) { [weak self] in
+                self?.workspaceViewController.setViewMode(.columns)
             },
             QuickJumpCommand(
                 id: "grid",
@@ -681,10 +868,60 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
                 )
             }
         ]
+        if !launchConfig.useMock {
+            commands.append(QuickJumpCommand(id: "newTab", title: L10n.t("native.menu.newTab"), symbol: "plus.square") { [weak self] in
+                self?.newTabAction(nil)
+            })
+            if workspaceViewController.canCloseTab {
+                commands.append(QuickJumpCommand(id: "closeTab", title: L10n.t("native.menu.closeTab"), symbol: "xmark.square") { [weak self] in
+                    self?.closeTabAction(nil)
+                })
+            }
+            for mode in AppearanceMode.allCases {
+                commands.append(QuickJumpCommand(id: "appearance." + mode.rawValue,
+                    title: L10n.t("settings.appearance") + " · " + L10n.t(mode.titleKey), symbol: "circle.lefthalf.filled") {
+                        AppearanceManager.shared.apply(mode)
+                    })
+            }
+            let actions: [(FileCommand, String)] = [(.refresh, "arrow.clockwise"), (.hidden, "eye"),
+                (.analyzeText, "doc.text"), (.checksum, "checkmark.seal"), (.findDuplicates, "doc.on.doc"),
+                (.inlinePreview, "sidebar.right"), (.terminal, "terminal"), (.revealFolder, "folder"), (.copyFolder, "doc.on.doc"),
+                (.fromClipboard, "doc.on.clipboard"), (.searchNames, "doc.text.magnifyingglass"), (.deviceScreenshot, "camera"),
+                (.deviceLog, "terminal"), (.installHAP, "square.and.arrow.down"), (.installAPK, "square.and.arrow.down")]
+            for (action, icon) in actions where workspaceViewController.canPerform(action) {
+                commands.append(QuickJumpCommand(id: action.rawValue, title: L10n.t("native.file." + action.rawValue),
+                                                symbol: icon) { [weak self] in self?.workspaceViewController.run(action) })
+            }
+        }
+        if !launchConfig.useMock {
+            commands.append(QuickJumpCommand(id: "compare.recent", title: cmp("recent"),
+                                             symbol: "clock.arrow.circlepath") { [weak self] in
+                self?.workspaceViewController.showComparisonHistory()
+            })
+        }
+        if workspaceViewController.canPerform(.compare) {
+            commands.append(QuickJumpCommand(id: "compare", title: L10n.t("native.file.compare"),
+                                             symbol: "rectangle.split.2x1") { [weak self] in
+                self?.workspaceViewController.run(.compare)
+            })
+        }
+        if workspaceViewController.canPerform(.analyzeSpace) {
+            commands.append(QuickJumpCommand(id: "space", title: L10n.t("native.file.analyzeSpace"),
+                                             symbol: "rectangle.split.3x3") { [weak self] in
+                self?.workspaceViewController.run(.analyzeSpace)
+            })
+        }
+        if workspaceViewController.canPerform(.searchContent) {
+            commands.append(QuickJumpCommand(id: "search.contents", title: L10n.t("native.file.searchContent"),
+                                             symbol: "text.magnifyingglass") { [weak self] in
+                self?.workspaceViewController.run(.searchContent)
+            })
+        }
+        return launchConfig.useMock ? commands : commands.filter { !["media", "log"].contains($0.id) }
     }
 
     private func showQuickJumpPanel() {
-        guard quickJumpController == nil, !workspaceViewController.hasOverlay else { return }
+        guard quickJumpController == nil, canShowQuickJump else { return }
         let controller = QuickJumpController(
             core: core,
             parentWindow: window,

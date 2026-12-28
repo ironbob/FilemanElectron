@@ -1,0 +1,8 @@
+SMB_POC connected=127.0.0.1:1445 share=share user="" protocol=0x0311 backend=libsmb2-cffi library=libsmb2.dylib
+SMB_POC upload bytes=1073741824 elapsed_s=2.070 mib_per_s=494.7 peak_rss_mib=6.6
+SMB_POC download bytes=1073741824 elapsed_s=0.285 mib_per_s=3594.5 peak_rss_mib=6.6
+SMB_POC cancel_upload err=Cancelled elapsed_ms=97.5 cancel_to_return_ms=17.77
+SMB_POC cancel_download err=Cancelled bytes_before_cancel=68681728 elapsed_ms=20.5 cancel_to_return_ms=1.72
+--- otool ---
+	@rpath/libsmb2.7.dylib (compatibility version 7.0.0, current version 7.0.0)
+@rpath/libsmb2.7.dylib

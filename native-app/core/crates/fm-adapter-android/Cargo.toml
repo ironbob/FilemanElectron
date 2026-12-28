@@ -1,0 +1,16 @@
+[package]
+name = "fm-adapter-android"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fm-adapter = { path = "../fm-adapter" }
+async-trait = { workspace = true }
+fm-model = { path = "../fm-model" }
+fm-transfer = { path = "../fm-transfer" }
+tokio = { workspace = true }
+
+[[example]]
+name = "adb_probe"
+path = "examples/adb_probe.rs"

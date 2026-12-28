@@ -1,0 +1,9 @@
+POC4_APP bundle=/tmp/fileman-poc4/HardenedProbe.app path=/usr/bin:/bin
+POC4_APP libsmb2=loaded context=ok
+POC4_APP libimobiledevice=loaded rc=0 devices=0
+POC4_HELPER tool=adb exit=0 ok=true first_line=Android Debug Bridge version 1.0.41
+POC4_HELPER tool=hdc exit=0 ok=true first_line=Ver: 3.1.0e
+POC4_HELPER tool=7zz exit=0 ok=true first_line=7-Zip (z) 26.02 (arm64) : Copyright (c) 1999-2026 Igor Pavlov : 2026-06-25
+POC4_HELPER tool=ffmpeg exit=0 ok=true first_line=ffmpeg version 9.0.2 Copyright (c) 2000-2026 the FFmpeg developers
+POC4_HELPER tool=idevice_id exit=0 ok=true first_line=
+POC4_APP RESULT=PASS failures=0

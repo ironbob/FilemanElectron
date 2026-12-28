@@ -1,0 +1,11 @@
+[package]
+name = "fm-adapter"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+async-trait = { workspace = true }
+fm-model = { path = "../fm-model" }
+tokio = { workspace = true }
+fm-transfer = { path = "../fm-transfer" }

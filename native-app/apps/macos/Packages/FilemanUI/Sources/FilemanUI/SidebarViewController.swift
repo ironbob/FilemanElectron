@@ -202,6 +202,7 @@ final class SidebarGroupCellView: NSTableCellView {
 
 @MainActor
 final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NSOutlineViewDelegate {
+    weak var workspace: WorkspaceViewController?
     var onSelectEntry: ((SidebarEntry) -> Void)?
 
     private let scrollView = NSScrollView()
@@ -245,6 +246,10 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         outlineView.selectionHighlightStyle = .regular
         outlineView.dataSource = self
         outlineView.delegate = self
+        let menu = NSMenu()
+        menu.delegate = self
+        outlineView.menu = menu
+        outlineView.registerForDraggedTypes(FileDrop.types)
         outlineView.setAccessibilityLabel(L10n.t("sidebar.locations"))
 
         scrollView.documentView = outlineView
@@ -316,6 +321,32 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         }
     }
 
+    private func dropEntry(_ item: Any?) -> SidebarEntry? {
+        guard let node = item as? SidebarNode, nodesByID[node.id] === node,
+              let entry = node.entry else { return nil }
+        if case .tag = entry.kind { return nil }
+        return entry
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, validateDrop info: NSDraggingInfo,
+                     proposedItem item: Any?, proposedChildIndex index: Int) -> NSDragOperation {
+        guard let entry = dropEntry(item), let workspace else { return [] }
+        let action = workspace.operation(for: FileDrop(info), deviceID: entry.deviceId, path: entry.path)
+        if !action.isEmpty { outlineView.setDropItem(item, dropChildIndex: NSOutlineViewDropOnItemIndex) }
+        return action
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, acceptDrop info: NSDraggingInfo,
+                     item: Any?, childIndex index: Int) -> Bool {
+        guard let node = item as? SidebarNode, nodesByID[node.id] === node else { return false }
+        return acceptDrop(FileDrop(info), on: node.id)
+    }
+
+    func acceptDrop(_ drop: FileDrop, on id: String) -> Bool {
+        guard let entry = dropEntry(nodesByID[id]), let workspace else { return false }
+        return workspace.accept(drop, deviceID: entry.deviceId, path: entry.path, selectIn: nil)
+    }
+
     // MARK: - Data source
 
     func outlineView(_ outlineView: NSOutlineView, isGroupItem item: Any) -> Bool {
@@ -370,5 +401,227 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         let row = outlineView.selectedRow
         guard row >= 0, let node = outlineView.item(atRow: row) as? SidebarNode, let entry = node.entry else { return }
         onSelectEntry?(entry)
+    }
+}
+
+extension SidebarViewController: NSMenuDelegate {
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let row = outlineView.clickedRow
+        guard row >= 0, let node = outlineView.item(atRow: row) as? SidebarNode, let entry = node.entry,
+              let workspace else { return }
+        if !workspace.launchConfig.useMock, let live = workspace.core as? LiveFilemanCore {
+            addActions(to: menu, node: node, entry: entry, workspace: workspace, live: live)
+        }
+        if !workspace.launchConfig.useMock, entry.kind == .volume, entry.path != "/" {
+            let url = URL(fileURLWithPath: entry.path)
+            if let values = try? url.resourceValues(forKeys: [.volumeIsEjectableKey, .volumeIsRemovableKey, .volumeIsLocalKey]),
+               values.volumeIsEjectable == true || values.volumeIsRemovable == true || values.volumeIsLocal == false {
+                let eject = menu.addItem(withTitle: L10n.t("native.file.eject"), action: #selector(ejectVolume(_:)), keyEquivalent: "")
+                eject.target = self
+                eject.representedObject = node
+            }
+        }
+        if entry.id.hasPrefix("pinned.") {
+            let remove = menu.addItem(withTitle: L10n.t("native.file.unpin"), action: #selector(unpin(_:)), keyEquivalent: "")
+            remove.target = self
+            remove.representedObject = node
+        }
+        if case .device = entry.kind, workspace.canCaptureScreen(entry.deviceId) {
+            let shot = menu.addItem(withTitle: L10n.t("native.file.deviceScreenshot"),
+                                    action: #selector(showDeviceScreen(_:)), keyEquivalent: "")
+            shot.representedObject = node
+            shot.target = self
+        }
+        if case .device = entry.kind, workspace.canShowDeviceLog(entry.deviceId) {
+            let log = menu.addItem(withTitle: L10n.t("native.file.deviceLog"),
+                                   action: #selector(showDeviceLog(_:)), keyEquivalent: "")
+            log.representedObject = node
+            log.target = self
+        }
+        guard workspace.canAnalyze(entry) else { return }
+        let item = menu.addItem(withTitle: L10n.t("native.file.analyzeSpace"),
+                                action: #selector(showSpace(_:)), keyEquivalent: "")
+        item.representedObject = node
+        item.target = self
+    }
+
+    @objc private func ejectVolume(_ sender: NSMenuItem) {
+        guard let node = sender.representedObject as? SidebarNode, nodesByID[node.id] === node,
+              let entry = node.entry, entry.kind == .volume, entry.path != "/" else { return }
+        do {
+            try NSWorkspace.shared.unmountAndEjectDevice(at: URL(fileURLWithPath: entry.path))
+            NotificationCenter.default.post(name: .filemanMetadataChanged, object: nil)
+        } catch { workspace?.showFailure(error) }
+    }
+
+    @objc private func unpin(_ sender: NSMenuItem) {
+        guard let node = sender.representedObject as? SidebarNode, let entry = node.entry,
+              entry.id.hasPrefix("pinned.") else { return }
+        workspace?.changeMetadata { try await $0.setFavorite(deviceID: entry.deviceId, path: entry.path, enabled: false) }
+    }
+
+    @objc private func showDeviceScreen(_ sender: NSMenuItem) {
+        guard let node = sender.representedObject as? SidebarNode, let entry = node.entry else { return }
+        workspace?.showDeviceScreen(entry.deviceId)
+    }
+
+    @objc private func showDeviceLog(_ sender: NSMenuItem) {
+        guard let node = sender.representedObject as? SidebarNode, let entry = node.entry else { return }
+        workspace?.showDeviceLog(entry.deviceId)
+    }
+
+    @objc private func showSpace(_ sender: NSMenuItem) {
+        guard let node = sender.representedObject as? SidebarNode, let entry = node.entry,
+              let workspace, workspace.canAnalyze(entry) else { return }
+        workspace.analyzeSpace(.init(deviceID: entry.deviceId, path: entry.path),
+                               deviceName: entry.titleKey.map { L10n.t($0) } ?? entry.title ?? entry.path)
+    }
+}
+
+@MainActor
+private final class SidebarAction: NSObject {
+    let run: () -> Void
+    init(_ run: @escaping () -> Void) { self.run = run }
+}
+
+extension SidebarViewController {
+    @objc private func performSidebarAction(_ sender: NSMenuItem) {
+        (sender.representedObject as? SidebarAction)?.run()
+    }
+
+    private func addActions(to menu: NSMenu, node: SidebarNode, entry: SidebarEntry,
+                            workspace: WorkspaceViewController, live: LiveFilemanCore) {
+        func item(_ key: String, checked: Bool = false, enabled: Bool = true, action: @escaping (WorkspaceViewController) -> Void) {
+            let title = L10n.t(key.contains(".") ? key : "sidebar.menu." + key)
+            let command = menu.addItem(withTitle: title, action: #selector(performSidebarAction(_:)), keyEquivalent: "")
+            command.state = checked ? .on : .off
+            command.representedObject = SidebarAction { [weak self, weak workspace] in
+                guard let self, let workspace, !workspace.isClosed, self.nodesByID[node.id] === node else { return }
+                action(workspace)
+            }
+            command.target = self
+            if !enabled { command.action = nil; command.isEnabled = false }
+        }
+        item("open") { $0.openSidebarEntry(entry) }
+        if case .tag = entry.kind { return }
+        let root = ToolFile(deviceID: entry.deviceId, path: entry.path)
+        guard let device = workspace.bootstrap.devices.first(where: { $0.id == entry.deviceId }) else { return }
+        item("openNewTab") { ws in
+            if device.status == .connected { ws.openSidebarTab(entry, split: false) }
+            else { ws.newTab(); ws.openSidebarEntry(entry) }
+        }
+        if case .device = entry.kind {
+            menu.addItem(.separator())
+            if [.android, .ios, .ohos].contains(device.deviceType), device.config?.host != nil {
+                item("native.devices.remember", checked: RememberedPhones.enabled(device)) { _ in
+                    RememberedPhones.set(device, enabled: !RememberedPhones.enabled(device))
+                }
+            }
+            item("native.sidebar.editDevice") { ws in
+                if let window = ws.view.window { DeviceSheet.present(core: live, on: window, selected: device) }
+            }
+            if device.status == .connected {
+                item("disconnect") { ws in
+                    ws.changeMetadata { _ in try await RememberedPhones.disconnect(live, id: device.id) }
+                }
+            }
+            if [.ssh, .smb, .webdav].contains(device.deviceType) {
+                item("removeDevice") { ws in
+                    guard let window = ws.view.window else { return }
+                    let alert = NSAlert()
+                    alert.messageText = L10n.t("sidebar.menu.removeDevice") + " · " + device.name
+                    alert.addButton(withTitle: L10n.t("native.file.cancel"))
+                    alert.addButton(withTitle: L10n.t("sidebar.menu.removeDevice")).hasDestructiveAction = true
+                    alert.beginSheetModal(for: window) { [weak ws] result in
+                        guard result == .alertSecondButtonReturn else { return }
+                        ws?.changeMetadata { _ in try await RememberedPhones.disconnect(live, id: device.id, forget: true) }
+                    }
+                }
+            }
+            return
+        }
+        if device.status == .connected && !workspace.hasOverlay {
+            item("openSplitTab") { $0.openSidebarTab(entry, split: true) }
+            item("openOppositePane") { ws in
+                if !ws.activeTab.rightPaneVisible { ws.toggleDualPane() }
+                ws.switchActivePane()
+                ws.openSidebarEntry(entry)
+            }
+        }
+        if entry.id.hasPrefix("pinned.") {
+            menu.addItem(.separator())
+            let group = workspace.bootstrap.sections.flatMap(\.entries).filter {
+                $0.deviceId == entry.deviceId && $0.id.hasPrefix("pinned.")
+            }
+            item("renameFavorite") { ws in
+                guard let window = ws.view.window else { return }
+                let alert = NSAlert()
+                alert.messageText = L10n.t("sidebar.menu.renameFavorite")
+                let title = entry.title ?? (entry.path as NSString).lastPathComponent
+                let prefix = device.name + " · "
+                let value = device.deviceType != .local && title.hasPrefix(prefix) ? String(title.dropFirst(prefix.count)) : title
+                let name = NSTextField(string: value)
+                name.frame = .init(x: 0, y: 0, width: 310, height: 24)
+                alert.accessoryView = name
+                alert.window.initialFirstResponder = name
+                alert.addButton(withTitle: L10n.t("native.file.confirm"))
+                alert.addButton(withTitle: L10n.t("native.file.cancel"))
+                alert.beginSheetModal(for: window) { [weak ws] response in
+                    guard response == .alertFirstButtonReturn else { return }
+                    let caption = name.stringValue
+                    ws?.changeMetadata { _ in try await live.editFavorite(entry, name: caption) }
+                }
+                name.selectText(nil)
+            }
+            item("moveUp", enabled: group.first?.id != entry.id) { ws in
+                ws.changeMetadata { _ in try await live.editFavorite(entry, up: true) }
+            }
+            item("moveDown", enabled: group.last?.id != entry.id) { ws in
+                ws.changeMetadata { _ in try await live.editFavorite(entry) }
+            }
+        }
+        guard device.status == .connected else { return }
+        menu.addItem(.separator())
+        if workspace.canAnalyze(entry) && device.deviceType != .ios {
+            item("findDuplicates") { ws in
+                let tool = DuplicateModel(core: live, root: root, deviceName: device.name, taskCenter: ws.taskCenter)
+                ws.openTool(tool)
+                tool.start()
+            }
+            if device.capabilities.canGrepContent {
+                item("searchInFolder") { $0.openTool(ContentSearchModel(core: live, root: root, deviceName: device.name)) }
+            }
+        }
+        item("native.file.searchNames") { $0.openTool(NameSearch(core: live, root: root, hidden: $0.showHidden)) }
+        if !workspace.hasOverlay {
+            let tab = workspace.activeTab
+            for pane in tab.rightPaneVisible ? [tab.left, tab.right] : [tab.left] where !pane.isArchive && pane.loadError == nil {
+                let current = ToolFile(deviceID: pane.deviceId, path: pane.path)
+                item(pane.side == .left ? "compareWithLeft" : "compareWithRight", enabled: current != root) { ws in
+                    ws.beginComparison(.init(file: root, deviceName: device.name, type: device.deviceType, kind: .dir),
+                                       .init(file: current, deviceName: pane.deviceName, type: pane.deviceType, kind: .dir))
+                }
+            }
+        }
+        menu.addItem(.separator())
+        if device.deviceType == .local {
+            item("revealInFinder") { $0.clipboard.revealInFinder(URL(fileURLWithPath: entry.path)) }
+            item("openInTerminal") { $0.openTerminal(at: entry.path) }
+            item("native.file.copyURI") { $0.clipboard.copyString(URL(fileURLWithPath: entry.path).absoluteString) }
+        }
+        item("native.file.copyPath") { $0.clipboard.copyString(entry.path) }
+        item("native.file.copyName") { $0.clipboard.copyString((entry.path as NSString).lastPathComponent) }
+        item("getInfo") { ws in
+            Task {
+                do {
+                    let tool = try live.beginTool()
+                    let found = try await tool.inspectForComparison(root)
+                    let modified = (try? Date(found.modified, strategy: .iso8601)) ?? .distantPast
+                    ws.showInfo(.init(name: found.name, path: root.path, kind: found.kind, size: found.size,
+                                      modifiedTime: modified), device: root.deviceID)
+                } catch { ws.showFailure(error) }
+            }
+        }
     }
 }

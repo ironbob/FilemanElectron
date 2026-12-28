@@ -1,6 +1,7 @@
 # Fileman Native（方案 B）重写方案与交接文档
 
-> **状态**：设计定稿 / 待启动 Phase 0  
+> **状态**：本地文件管理开发预览，已接入真实 Rust Core。构建与验收进度见 [工程说明](../README.md)
+> **实现进度**：下表为初始方案。当前预览按搜索 PRD 捆绑双架构 rg，设备使用流式回退，具体差异及各模块的实际完成度见[本地验收记录](local-preview.md)。
 > **目录策略**：当前仓库子目录 `native-app/` 独立演进，与现 Electron 版和平共存，不改动根目录 `package.json` 及既有构建/测试链路。  
 > **产品目标**：以 **Rust Core + Swift 6.2 Native UI（首站 macOS 26 Tahoe）** 重写 Fileman，彻底消除 Electron/DOM/CSS 假材质局限，交付真正具备 **Apple 原生质感（Liquid Glass + macOS HIG）** 与跨平台核心复用能力的双栏跨设备文件管理器。
 

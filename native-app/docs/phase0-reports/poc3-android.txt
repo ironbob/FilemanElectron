@@ -1,0 +1,10 @@
+ADB_PROBE addr=127.0.0.1:5037 version=0x29 (41) devices=0 elapsed_ms=1.271
+--- unit tests ---
+running 4 tests
+test tests::parse_devices_edge_cases ... ok
+test tests::host_version_and_devices_protocol ... ok
+test tests::shell_and_sync_roundtrip_against_mock_server ... ok
+test tests::sync_recv_cancels_promptly ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

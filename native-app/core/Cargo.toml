@@ -1,0 +1,52 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/fm-model",
+    "crates/fm-adapter",
+    "crates/fm-adapter-local",
+    "crates/fm-adapter-smb",
+    "crates/fm-adapter-ssh",
+    "crates/fm-adapter-webdav",
+    "crates/fm-adapter-android",
+    "crates/fm-adapter-ohos",
+    "crates/fm-adapter-ios",
+    "crates/fm-transfer",
+    "crates/fm-archive",
+    "crates/fm-search",
+    "crates/fm-text",
+    "crates/fm-hex",
+    "crates/fm-compare",
+    "crates/fm-mobile",
+    "crates/fm-watch",
+    "crates/fm-storage",
+    "crates/fm-ffi",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+rust-version = "1.85"
+
+[workspace.dependencies]
+async-trait = "0.1"
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "net", "io-util", "process"] }
+uniffi = { version = "0.28.3", features = ["cli", "tokio"] }
+uuid = { version = "1", features = ["v4"] }
+russh = "0.67.1"
+russh-sftp = "4.0.0"
+ssh-key = "0.6"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = "debuginfo"
+
+[profile.dev]
+opt-level = 1

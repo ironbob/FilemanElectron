@@ -3,7 +3,7 @@ import Foundation
 /// Deterministic in-memory core used for Phase 0 UI development, snapshots and the
 /// 100k-row / 50 MB log stress POCs. All domain work (sorting, filtering, path
 /// segmentation, plural-safe task progression) stays behind `FilemanCoreClient`.
-public actor MockFilemanCore: FilemanCoreClient {
+public actor MockFilemanCore: DemoCoreClient {
     public static let localDeviceId = "local"
     public static let smbDeviceId = "nas"
     public static let sshDeviceId = "ssh"
@@ -94,16 +94,17 @@ public actor MockFilemanCore: FilemanCoreClient {
         deviceId: String,
         path: String,
         sort: SortSpec,
-        query: String?
+        query: String?,
+        showHidden: Bool = true
     ) async throws -> DirectoryListing {
         let device = try deviceOrThrow(deviceId)
         try validateAvailability(device)
 
         let base = try entries(deviceId: deviceId, path: path)
-        var visible = base
+        var visible = showHidden ? base : base.filter { !$0.name.hasPrefix(".") }
         let trimmedQuery = query?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !trimmedQuery.isEmpty {
-            visible = Self.filterEntries(base, query: trimmedQuery)
+            visible = Self.filterEntries(visible, query: trimmedQuery)
         }
         let sorted = sortEntriesSync(visible, by: sort)
         if base.count < 10_000 {

@@ -9,6 +9,11 @@ public extension Notification.Name {
     static let filemanLanguageDidChange = Notification.Name("fileman.languageDidChange")
     static let filemanAppearanceDidChange = Notification.Name("fileman.appearanceDidChange")
     static let filemanShowTabBarDidChange = Notification.Name("fileman.showTabBarDidChange")
+    static let filemanHiddenChanged = Notification.Name("fileman.showHidden")
+    static let filemanHistoryChanged = Notification.Name("fileman.searchHistory")
+    static let filemanPermissionsChanged = Notification.Name("fileman.showPermissions")
+    static let filemanRefreshChanged = Notification.Name("fileman.autoRefresh")
+    static let filemanMetadataChanged = Notification.Name("fileman.metadata")
     static let filemanWorkspaceStateDidChange = Notification.Name("fileman.workspaceStateDidChange")
 }
 
@@ -337,6 +342,7 @@ public extension FileColorTag {
         case .blue: .systemBlue
         case .purple: .systemPurple
         case .gray: .systemGray
+        case .teal: .systemTeal
         }
     }
 
@@ -408,12 +414,18 @@ public enum UITuning {
 }
 
 public enum SettingsKeys {
+    public static let restoreTabs = "fileman.restoreTabs"
+    public static let savedWindow = "fileman.lastWindow.v1"
+    public static let autoRefresh = "fileman.autoRefresh"
     public static let alwaysShowTabBar = "fileman.alwaysShowTabBar"
 }
 
 // MARK: - Launch configuration (POC / QA harness only)
 
 public struct LaunchConfiguration: Sendable {
+    public var useMock = false
+    public var initialDirectory: URL?
+    public var windowSession: Data?
     public var appearance: AppearanceMode?
     public var language: AppLanguage?
     public var inspectorOpen: Bool?
@@ -470,6 +482,10 @@ public struct LaunchConfiguration: Sendable {
                 return arguments[index]
             }
             switch arg {
+            case "--mock":
+                self.useMock = true
+            case "--path":
+                if let path = nextValue() { self.initialDirectory = URL(fileURLWithPath: path, isDirectory: true) }
             case "--appearance":
                 if let value = nextValue() { appearance = AppearanceMode(rawValue: value) }
             case "--language":
@@ -515,12 +531,12 @@ public struct LaunchConfiguration: Sendable {
         self.inspectorOpen = inspectorOpen
         self.openTabs = openTabs
         self.gridInitially = gridInitially
-        self.openMedia = openMedia
+        self.openMedia = useMock && openMedia
         self.mediaPaused = mediaPaused
         self.mediaTime = mediaTime
         self.mediaMuted = mediaMuted
-        self.openLog = openLog
-        self.openStress = openStress
+        self.openLog = useMock && openLog
+        self.openStress = useMock && openStress
         self.selectRow = selectRow
         self.selectName = selectName
         self.showQuickJump = showQuickJump

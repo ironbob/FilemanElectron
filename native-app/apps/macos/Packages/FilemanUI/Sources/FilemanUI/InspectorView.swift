@@ -4,6 +4,7 @@ import SwiftUI
 
 struct InspectorView: View {
     @ObservedObject var taskCenter: TaskCenter
+    let locate: (ToolFile, Bool) -> Void
     @ObservedObject private var languageStore = LanguageStore.shared
 
     var body: some View {
@@ -40,6 +41,17 @@ struct InspectorView: View {
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(.primary)
             Spacer()
+            if taskCenter.canManage {
+                Button { taskCenter.toggleQueue() } label: {
+                    Image(systemName: taskCenter.queuePaused ? "play.fill" : "pause.fill")
+                }
+                .buttonStyle(.borderless)
+                .help(L10n.t(taskCenter.queuePaused ? "native.file.resume" : "native.file.pause"))
+                if !taskCenter.completedTasks.isEmpty {
+                    Button { taskCenter.clearHistory() } label: { Image(systemName: "clear") }
+                        .buttonStyle(.borderless).help(L10n.t("native.file.clear"))
+                }
+            }
             if !taskCenter.activeTasks.isEmpty {
                 Text(L10n.t("native.taskCount", ["count": "\(taskCenter.activeTasks.count)"]))
                     .font(.system(size: 11.5, weight: .medium).monospacedDigit())
@@ -55,7 +67,16 @@ struct InspectorView: View {
         VStack(alignment: .leading, spacing: 12) {
             sectionTitle(L10n.t("native.tasks.active"), count: taskCenter.activeTasks.count)
             ForEach(Array(taskCenter.activeTasks.enumerated()), id: \.element.id) { index, task in
-                ActiveTaskRow(task: task, history: taskCenter.speedHistory[task.id] ?? [])
+                HStack(alignment: .top) {
+                    ActiveTaskRow(task: task, history: taskCenter.speedHistory[task.id] ?? [],
+                                  pendingPosition: taskCenter.pendingTasks.firstIndex(where: { $0.id == task.id })
+                                    .map { taskCenter.pendingTasks.count - $0 } ?? 1)
+                    if taskCenter.canManage {
+                        Button { taskCenter.cancel(task.id) } label: { Image(systemName: "xmark.circle") }
+                            .help(L10n.t("native.file.cancel")).buttonStyle(.borderless)
+                    }
+                }
+                TaskResults(task: task, locate: locate)
                 if index < taskCenter.activeTasks.count - 1 {
                     Divider()
                 }
@@ -67,7 +88,14 @@ struct InspectorView: View {
         VStack(alignment: .leading, spacing: 10) {
             sectionTitle(L10n.t("native.tasks.recent"), count: taskCenter.completedTasks.count)
             ForEach(taskCenter.completedTasks) { task in
-                CompletedTaskRow(task: task)
+                HStack {
+                    CompletedTaskRow(task: task)
+                    if taskCenter.canRetry(task) {
+                        Button { taskCenter.retry(task) } label: { Image(systemName: "arrow.clockwise") }
+                            .buttonStyle(.plain).help(L10n.t("native.pane.retry"))
+                    }
+                }
+                TaskResults(task: task, locate: locate)
             }
         }
     }
@@ -144,8 +172,12 @@ private struct ActiveTaskRow: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                     Spacer(minLength: 4)
-                    Sparkline(values: history)
-                        .frame(width: 48, height: 14)
+                    if task.progress.currentPercent == nil {
+                        Sparkline(values: history)
+                            .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+                            .frame(width: 48, height: 14)
+                            .accessibilityHidden(true)
+                    }
                 }
                 Text(L10n.t("tasks.line.items", [
                     "done": "\(task.progress.currentFileIndex)",
@@ -162,7 +194,7 @@ private struct ActiveTaskRow: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var pendingPosition: Int { 2 }
+    let pendingPosition: Int
 
     private var title: String {
         let action = L10n.t("tasks.verb.\(verbKey)")
@@ -186,7 +218,14 @@ private struct ActiveTaskRow: View {
     }
 
     private var statusLine: String {
-        L10n.t("tasks.line.running", [
+        if let percent = task.progress.currentPercent {
+            if task.opType == .appInstall {
+                return percent == 100 ? L10n.t("native.install.running") :
+                    L10n.t("native.install.progress", ["percent": String(percent)])
+            }
+            return L10n.t("native.video.progress", ["percent": String(percent)])
+        }
+        return L10n.t("tasks.line.running", [
             "percent": Format.percent(task.progress.fraction),
             "speed": Format.speed(task.progress.speed),
             "eta": Format.eta(task.etaSeconds)
@@ -244,7 +283,7 @@ private struct CompletedTaskRow: View {
                     .foregroundStyle(.primary)
                     .lineLimit(2)
                 HStack(spacing: 4) {
-                    Image(systemName: "checkmark.circle.fill")
+                    Image(systemName: task.status == .completed ? "checkmark.circle.fill" : "exclamationmark.circle")
                         .font(.system(size: 9.5))
                         .foregroundStyle(.secondary)
                     Text(detail)
@@ -260,6 +299,7 @@ private struct CompletedTaskRow: View {
 
     private var title: String {
         let action = L10n.t("tasks.verb.\(verbKey)")
+        if task.status != .completed { return task.progress.currentFile }
         if task.progress.totalFiles > 1 {
             return L10n.t("tasks.sentence.doneMultiple", [
                 "action": action,
@@ -273,7 +313,12 @@ private struct CompletedTaskRow: View {
     }
 
     private var detail: String {
-        let duration = L10n.t("native.task.seconds", ["count": "41"])
+        if task.status == .cancelled { return L10n.t("native.file.cancelled") }
+        if task.status == .failed, task.opType == .appInstall,
+           let code = task.progress.items.compactMap(\.error).first { return InstallIssue.message(code) }
+        if task.status == .failed { return task.error ?? L10n.t("native.file.failed") }
+        let seconds = Int((task.completedAt ?? task.createdAt).timeIntervalSince(task.createdAt))
+        let duration = L10n.t("native.task.seconds", ["count": String(max(0, seconds))])
         return L10n.t("tasks.line.completed", ["duration": duration])
     }
 
@@ -316,40 +361,27 @@ enum TaskIcon {
     }
 }
 
-private struct Sparkline: View {
+private struct Sparkline: Shape {
     let values: [Double]
 
-    var body: some View {
-        Canvas { context, size in
-            guard values.count > 1,
-                  let minimum = values.min(),
-                  let maximum = values.max(),
-                  maximum > minimum
-            else { return }
-            var path = Path()
-            for (index, value) in values.enumerated() {
-                let x = size.width * CGFloat(index) / CGFloat(values.count - 1)
-                let normalized = CGFloat((value - minimum) / (maximum - minimum))
-                let y = size.height * (1 - normalized)
-                if index == 0 {
-                    path.move(to: CGPoint(x: x, y: y))
-                } else {
-                    path.addLine(to: CGPoint(x: x, y: y))
-                }
-            }
-            context.stroke(
-                path,
-                with: .color(.accentColor),
-                style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)
-            )
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        guard values.count > 1, let minimum = values.min(), let maximum = values.max(),
+              maximum > minimum else { return path }
+        for (index, value) in values.enumerated() {
+            let x = rect.minX + rect.width * CGFloat(index) / CGFloat(values.count - 1)
+            let y = rect.maxY - rect.height * CGFloat((value - minimum) / (maximum - minimum))
+            let point = CGPoint(x: x, y: y)
+            if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
         }
-        .accessibilityHidden(true)
+        return path
     }
 }
 
 @MainActor
 public final class InspectorViewController: NSViewController {
     private let taskCenter: TaskCenter
+    weak var workspace: WorkspaceViewController?
 
     public init(taskCenter: TaskCenter) {
         self.taskCenter = taskCenter
@@ -361,7 +393,20 @@ public final class InspectorViewController: NSViewController {
     }
 
     public override func loadView() {
-        let hosting = NSHostingView(rootView: InspectorView(taskCenter: taskCenter))
+        let hosting = NSHostingView(rootView: InspectorView(taskCenter: taskCenter) { [weak self] file, directory in
+            guard let workspace = self?.workspace, !workspace.isClosed else { return }
+            guard let device = workspace.bootstrap.devices.first(where: { $0.id == file.deviceID }),
+                  device.status == .connected else {
+                workspace.showFailure(CoreError.deviceOffline(deviceId: file.deviceID))
+                return
+            }
+            if directory {
+                workspace.openSidebarTab(.init(id: "task." + file.path, kind: .favorite, deviceId: file.deviceID,
+                                               path: file.path), split: false)
+            } else {
+                workspace.revealToolFile(file)
+            }
+        })
         hosting.autoresizingMask = [.width, .height]
         view = hosting
     }

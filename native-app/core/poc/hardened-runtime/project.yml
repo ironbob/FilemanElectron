@@ -1,0 +1,46 @@
+name: HardenedProbe
+options:
+  bundleIdPrefix: com.fileman
+  deploymentTarget:
+    macOS: "13.0"
+targets:
+  HardenedProbe:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources
+    info:
+      path: Info.plist
+      properties:
+        CFBundleName: HardenedProbe
+        CFBundleDisplayName: HardenedProbe
+        CFBundlePackageType: APPL
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        LSMinimumSystemVersion: "13.0"
+        NSPrincipalClass: NSApplication
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.fileman.HardenedProbe
+        PRODUCT_NAME: HardenedProbe
+        SWIFT_VERSION: "5.0"
+        MACOSX_DEPLOYMENT_TARGET: "13.0"
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_ENTITLEMENTS: HardenedProbe.entitlements
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGNING_REQUIRED: YES
+        DEVELOPMENT_TEAM: ""
+        ARCHS: arm64
+        ONLY_ACTIVE_ARCH: YES
+        LIBRARY_SEARCH_PATHS:
+          - "$(inherited)"
+          - "$(SRCROOT)/../../vendor/libsmb2/lib"
+          - "/opt/homebrew/lib"
+        OTHER_LDFLAGS:
+          - "$(inherited)"
+          - "-lsmb2"
+          - "-limobiledevice-1.0"
+        LD_RUNPATH_SEARCH_PATHS:
+          - "$(inherited)"
+          - "@executable_path/../Frameworks"

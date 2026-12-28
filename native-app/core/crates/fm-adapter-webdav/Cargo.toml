@@ -1,0 +1,17 @@
+[package]
+name = "fm-adapter-webdav"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fm-adapter = { path = "../fm-adapter" }
+async-trait = { workspace = true }
+fm-model = { path = "../fm-model" }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "stream"] }
+tokio = { workspace = true }
+tokio-util = { version = "0.7", features = ["io"] }
+futures-util = "0.3"
+roxmltree = "0.21"
+percent-encoding = "2"
+httpdate = "1"

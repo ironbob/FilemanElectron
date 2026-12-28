@@ -1,0 +1,101 @@
+/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libSvtAv1Enc.4.dylib: replacing existing signature
+/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libavcodec.63.dylib: replacing existing signature
+/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libavdevice.63.dylib: replacing existing signature
+/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libavfilter.12.dylib: replacing existing signature
+/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libavformat.63.dylib: replacing existing signature
+/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libavutil.61.dylib: replacing existing signature
+/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libcrypto.3.dylib: replacing existing signature
+/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libcrypto.4.dylib: replacing existing signature
+/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libdav1d.7.dylib: replacing existing signature
+/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libimobiledevice-1.0.6.dylib: replacing existing signature
+/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libimobiledevice-glue-1.0.0.dylib: replacing existing signature
+/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/liblzma.5.dylib: replacing existing signature
+/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libmp3lame.0.dylib: replacing existing signature
+/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libmpg123.0.dylib: replacing existing signature
+/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libopus.0.dylib: replacing existing signature
+/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libplist-2.0.4.dylib: replacing existing signature
+/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libsmb2.7.dylib: replacing existing signature
+/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libssl.3.dylib: replacing existing signature
+/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libssl.4.dylib: replacing existing signature
+/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libswresample.7.dylib: replacing existing signature
+/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libswscale.10.dylib: replacing existing signature
+/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libusb_shared.dylib: replacing existing signature
+/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libusbmuxd-2.0.7.dylib: replacing existing signature
+/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libvmaf.3.dylib: replacing existing signature
+/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libvpx.12.dylib: replacing existing signature
+/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libx264.165.dylib: replacing existing signature
+/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libx265.217.dylib: replacing existing signature
+/tmp/fileman-poc4/HardenedProbe.app/Contents/Helpers/7zz: replacing existing signature
+/tmp/fileman-poc4/HardenedProbe.app/Contents/Helpers/adb: replacing existing signature
+/tmp/fileman-poc4/HardenedProbe.app/Contents/Helpers/ffmpeg: replacing existing signature
+/tmp/fileman-poc4/HardenedProbe.app/Contents/Helpers/hdc: replacing existing signature
+/tmp/fileman-poc4/HardenedProbe.app/Contents/Helpers/idevice_id: replacing existing signature
+/tmp/fileman-poc4/HardenedProbe.app/Contents/MacOS/HardenedProbe: replacing existing signature
+/tmp/fileman-poc4/HardenedProbe.app: replacing existing signature
+--prepared:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libswresample.7.dylib
+--validated:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libswresample.7.dylib
+--prepared:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libmp3lame.0.dylib
+--prepared:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libusbmuxd-2.0.7.dylib
+--prepared:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libmpg123.0.dylib
+--validated:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libmp3lame.0.dylib
+--validated:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libusbmuxd-2.0.7.dylib
+--validated:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libmpg123.0.dylib
+--prepared:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libssl.3.dylib
+--validated:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libssl.3.dylib
+--prepared:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libswscale.10.dylib
+--validated:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libswscale.10.dylib
+--prepared:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libx264.165.dylib
+--prepared:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libplist-2.0.4.dylib
+--validated:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libx264.165.dylib
+--validated:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libplist-2.0.4.dylib
+--prepared:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libdav1d.7.dylib
+--prepared:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libvmaf.3.dylib
+--prepared:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libssl.4.dylib
+--prepared:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libsmb2.7.dylib
+--validated:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libdav1d.7.dylib
+--prepared:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libSvtAv1Enc.4.dylib
+--validated:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libvmaf.3.dylib
+--validated:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libssl.4.dylib
+--validated:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libsmb2.7.dylib
+--validated:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libSvtAv1Enc.4.dylib
+--prepared:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libusb_shared.dylib
+--validated:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libusb_shared.dylib
+--prepared:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libimobiledevice-glue-1.0.0.dylib
+--validated:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libimobiledevice-glue-1.0.0.dylib
+--prepared:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libavutil.61.dylib
+--validated:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libavutil.61.dylib
+--prepared:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libcrypto.4.dylib
+--validated:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libcrypto.4.dylib
+--prepared:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libavdevice.63.dylib
+--prepared:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/liblzma.5.dylib
+--prepared:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libopus.0.dylib
+--prepared:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libavformat.63.dylib
+--validated:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libavdevice.63.dylib
+--validated:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libopus.0.dylib
+--validated:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/liblzma.5.dylib
+--prepared:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libimobiledevice-1.0.6.dylib
+--validated:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libavformat.63.dylib
+--validated:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libimobiledevice-1.0.6.dylib
+--prepared:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libcrypto.3.dylib
+--validated:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libcrypto.3.dylib
+--prepared:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Helpers/idevice_id
+--validated:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Helpers/idevice_id
+--prepared:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Helpers/ffmpeg
+--validated:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Helpers/ffmpeg
+--prepared:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libvpx.12.dylib
+--validated:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libvpx.12.dylib
+--prepared:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libavfilter.12.dylib
+--validated:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libavfilter.12.dylib
+--prepared:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libx265.217.dylib
+--validated:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libx265.217.dylib
+--prepared:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Helpers/hdc
+--validated:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Helpers/hdc
+--prepared:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libavcodec.63.dylib
+--validated:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Frameworks/libavcodec.63.dylib
+--prepared:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Helpers/7zz
+--validated:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Helpers/7zz
+--prepared:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Helpers/adb
+--validated:/private/tmp/fileman-poc4/HardenedProbe.app/Contents/Helpers/adb
+/tmp/fileman-poc4/HardenedProbe.app: valid on disk
+/tmp/fileman-poc4/HardenedProbe.app: satisfies its Designated Requirement
+BUNDLE_TOOLS_OK app=/tmp/fileman-poc4/HardenedProbe.app tools=5 dylibs=27

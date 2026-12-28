@@ -6,13 +6,15 @@
 
 ## 一、双轨并行总览
 
+按最新要求，本地大目录和 GB 级传输的内存目标均放宽至 500 MB（500,000,000 字节）。同时报告物理占用和峰值 RSS，保留各轮原始 MiB 数据。当前优先完善功能，后续再优化性能。目录打开时间保留 150 毫秒的参考值。
+
 采用 **Rust Core 轨** 与 **macOS Native UI 轨** 双轨并行推进，每阶段设置 **Gate 交接验收点**（未达标不进入下一阶段）。假设投入 1–2 名熟悉 Rust 与 macOS/Swift 的工程师（或 AI 协作代理），**前 6 周即可交付日常可用的本地双栏 MVP，20 周完成全功能对标与签名发布**。
 
 | 阶段 | 周期 | 阶段目标 | Core 轨重点 | UI 轨重点 | Gate 验收标准 |
 |---|---|---|---|---|---|
 | **Phase 0** | W1–W2 | 契约冻结、高风险 POC、原生视觉原型 | Cargo Workspace、`fm-ffi` 骨架、4 项 POC 验证、词条迁移脚本 | Xcode 26 骨架、`MockFilemanCore`、**macOS 26 原生主窗视觉原型**、MPVKit 嵌入验证、CodeEditTextView 压测 | **Gate 0**：契约 v1 冻结 + 4 项 POC 全绿 + 原生 UI 原型评审通过 |
-| **Phase 1** | W3–W6 | 本地双栏文件管理器 MVP | `fm-model`/`local`/`transfer`/`watch`/`storage`、迁入核心单测 | 接入真实 `fm-ffi`；多窗口、标签、双栏列表/网格、框选、行内重命名、`NSMenu`、`NSPasteboard`、`NSPathControl`、QuickJump、`FileInfoWindow`、Inspector、基础弹窗 | **Gate 1**：10 万文件打开 <150ms、120Hz 无掉帧、内存 <80MB、与 Finder 剪贴板/拖拽 100% 互通 |
-| **Phase 2** | W7–W10 | 全量跨设备互联 + 压缩包引擎 | 6 个远程/移动适配器（SMB/SSH/WebDAV/Android/OHOS/iOS）、背压 `StreamTransfer`、USB 发现、`fm-archive` | 设备管理弹窗、Keychain `HostBridge`、配对引导、`NSFilePromiseProvider`、ZIP `::` 导航、压缩/7z 弹窗 | **Gate 2**：6 类设备真机/实网联通、GB 级拷贝内存稳定 <150MB、暂停/取消无句柄泄漏 |
+| **Phase 1** | W3–W6 | 本地双栏文件管理器 MVP | `fm-model`/`local`/`transfer`/`watch`/`storage`、迁入核心单测 | 接入真实 `fm-ffi`；多窗口、标签、双栏列表/网格、框选、行内重命名、`NSMenu`、`NSPasteboard`、`NSPathControl`、QuickJump、`FileInfoWindow`、Inspector、基础弹窗 | **Gate 1**：10 万文件打开 <150ms、120Hz 无掉帧、内存 ≤500 MB、与 Finder 剪贴板/拖拽 100% 互通 |
+| **Phase 2** | W7–W10 | 全量跨设备互联 + 压缩包引擎 | 6 个远程/移动适配器（SMB/SSH/WebDAV/Android/OHOS/iOS）、背压 `StreamTransfer`、USB 发现、`fm-archive` | 设备管理弹窗、Keychain `HostBridge`、配对引导、`NSFilePromiseProvider`、ZIP `::` 导航、压缩/7z 弹窗 | **Gate 2**：6 类设备真机/实网联通、GB 级拷贝内存稳定 ≤500 MB、暂停/取消无句柄泄漏 |
 | **Phase 3** | W11–W14 | 原生预览矩阵、MPVKit、日志分析与对比/Diff | `fm-text`（DSL/日志/mmap/Diff）、`fm-compare`、`fm-hex`、远程 LRU 缓存 | QuickLook 路由、`PDFKit`、`ImageIO`、**MPVKit 全格式播控**、代码/日志/Diff、JSON 树、Markdown、Hex `CoreText`、`DirCompareView` | **Gate 3**：50MB 日志过滤 <100ms、MKV/HEVC/ProRes/HEIC/RAW/PDF 秒开、关闭守卫与对比达标 |
 | **Phase 4** | W15–W18 | 效率工具套件、媒体处理与移动端工具 | `fm-search`（内嵌 `grep-searcher`/重复/空间/校验）、Git 状态、`fm-mobile`（ARSC/APK·HAP/截屏/日志）、`ffmpeg` 转码 | `GrepSearchView`、`DuplicateFinderView`、`TreemapView`、Git 徽标、`ChecksumDialog`、`CoreImage` 编辑/转换/矢量标注、`VideoConvertDialog`、移动端安装/截屏/日志面板 | **Gate 4**：10 份 PRD 逐条清零，零 P0/P1 缺失 |
 | **Phase 5** | W19–W20 | 压测、迁移、公证与灰度发布 | 内存/并发 Profiling、休眠唤醒重连、Electron 旧版配置迁移器 | Visual QA 全项走查（浅/深/强调色/DPI/VoiceOver/双语）、Universal DMG 递归签名与公证 | **Gate 5**：零 Leaks、Notarization 通过、可平滑替代旧 Electron 版 |
@@ -41,7 +43,7 @@
 | `2026-08-14-built-in-compare-requirements.md` | Phase 3 | 目录对比（≤2s 容差）、异步内容校验、双栏文件 Diff |
 | `2026-08-15-dir-watch-quickwin-requirements.md` | Phase 1 | `notify` 自动刷新、复制路径变体、LaunchServices 打开方式 |
 | `2026-08-15-file-semantics-requirements.md` | Phase 1 | 符号链接创建/查看、`chmod`/`chown`（含递归） |
-| `2026-08-15-git-palette-requirements.md` | Phase 1（面板）/ Phase 4（Git） | ⌘K QuickJump 命令面板；列表 Git 只读徽标 |
+| `2026-08-15-git-palette-requirements.md` | Phase 1（面板）/ Phase 4（Git） | ⌘K QuickJump 命令面板；列表、网格及分栏 Git 只读徽标 |
 | `2026-08-15-search-hash-requirements.md` | Phase 4 | 校验和（MD5/SHA1/SHA256 跨设备对比）、重复文件、Grep 内容搜索 |
 | `2026-08-15-space-preview-requirements.md` | Phase 3（预览）/ Phase 4（空间） | 空间分析 Treemap；图片/PDF/ZIP/视频预览增强 |
 | `2026-08-15-text-preview-log-analysis-requirements.md` | Phase 3 | TextFilter 表达式过滤、日志着色方案持久化与导入导出 |

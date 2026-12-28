@@ -7,6 +7,16 @@ import UniformTypeIdentifiers
 
 @MainActor
 protocol FilePaneDelegate: AnyObject {
+    var core: FilemanCoreClient { get }
+    var showHidden: Bool { get }
+    var mobileThumbnails: MobileThumbnails { get }
+    func filePane(_ pane: FilePaneViewController, enterColumn path: String, selecting entryPath: String?)
+    func applyColor(_ color: FileColorTag?)
+    func run(_ command: FileCommand)
+    func canPerform(_ command: FileCommand) -> Bool
+    func promisedItem(_ entry: FileEntry, in state: PaneState) -> NSFilePromiseProvider?
+    func operation(for drop: FileDrop, deviceID: String, path: String) -> NSDragOperation
+    func accept(_ drop: FileDrop, deviceID: String, path: String, selectIn state: PaneState?) -> Bool
     func filePaneDidRequestFocus(_ pane: FilePaneViewController)
     func filePane(_ pane: FilePaneViewController, didRequestNavigateTo location: NavigationLocation, recordHistory: Bool)
     func filePaneDidRequestBack(_ pane: FilePaneViewController)
@@ -32,6 +42,12 @@ enum PanePathIcons {
 @MainActor
 final class FilePaneViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSCollectionViewDataSource, NSCollectionViewDelegate {
     weak var delegate: FilePaneDelegate?
+
+    override func swipe(with event: NSEvent) {
+        if event.deltaX > 0 { delegate?.filePaneDidRequestBack(self) }
+        else if event.deltaX < 0 { delegate?.filePaneDidRequestForward(self) }
+        else { super.swipe(with: event) }
+    }
     private(set) var state: PaneState
 
     var isActivePane = false {
@@ -46,15 +62,23 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
     private let bannerView = PaneBannerView()
     private var bannerHeightConstraint: NSLayoutConstraint?
     private let contentContainer = NSView()
+    private let sidePreview = SidePreview()
+    private var previewWidth: NSLayoutConstraint!
+    private let locator = NameLocator()
 
     private let listScrollView = NSScrollView()
+    private(set) lazy var columns = ColumnBrowser(current: listScrollView, icons: iconProvider)
     private let tableView = PaneTableView()
+    var isRenaming: Bool { inlineEditor != nil }
+    private var inlineEditor: NSTextField?
+    private var commitName: ((String) -> Void)?
     private let gridScrollView = NSScrollView()
     private let gridView = PaneCollectionView()
     private let flowLayout = NSCollectionViewFlowLayout()
 
     private let statusBar = PaneStatusBarView()
-    private let pathControl = NSPathControl()
+    let pathControl = FilePathControl()
+    let branchLabel = NSTextField(labelWithString: "")
     private let statsLabel = NSTextField(labelWithString: "")
 
     private let spinner = NSProgressIndicator()
@@ -119,6 +143,21 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
 
         contentContainer.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(contentContainer)
+        sidePreview.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(sidePreview)
+        previewWidth = sidePreview.widthAnchor.constraint(equalToConstant: 0)
+        previewWidth.priority = .defaultHigh
+        sidePreview.resize = { [weak self] width in
+            guard let self else { return }
+            self.state.previewWidth = min(900, max(140, width))
+            self.previewWidth.constant = self.state.previewWidth
+        }
+        sidePreview.dismiss = { [weak self] in
+            self?.state.inlinePreview = false
+            self?.syncPreview()
+        }
+        tableView.locate = { [weak self] in self?.locate($0) ?? false }
+        gridView.locate = tableView.locate
 
         setupStatusBar()
         root.addSubview(statusBar)
@@ -135,7 +174,12 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
             bannerHeight,
 
             contentContainer.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            contentContainer.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            contentContainer.trailingAnchor.constraint(equalTo: sidePreview.leadingAnchor),
+            sidePreview.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            sidePreview.topAnchor.constraint(equalTo: contentContainer.topAnchor),
+            sidePreview.bottomAnchor.constraint(equalTo: contentContainer.bottomAnchor),
+            sidePreview.widthAnchor.constraint(lessThanOrEqualTo: root.widthAnchor, multiplier: 0.60),
+            previewWidth,
             contentContainer.topAnchor.constraint(equalTo: bannerView.bottomAnchor),
             contentContainer.bottomAnchor.constraint(equalTo: statusBar.topAnchor),
 
@@ -157,6 +201,8 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
         pathControl.pathStyle = .standard
         pathControl.controlSize = .small
         pathControl.isEditable = false
+        pathControl.pane = self
+        pathControl.registerForDraggedTypes(FileDrop.types)
         pathControl.backgroundColor = .clear
         pathControl.focusRingType = .none
         pathControl.target = self
@@ -175,12 +221,22 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
         statsLabel.setContentHuggingPriority(.required, for: .horizontal)
         statsLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
 
+        branchLabel.translatesAutoresizingMaskIntoConstraints = false
+        branchLabel.textColor = .controlAccentColor
+        branchLabel.font = .monospacedSystemFont(ofSize: 11, weight: .medium)
+        branchLabel.lineBreakMode = .byTruncatingMiddle
+        branchLabel.maximumNumberOfLines = 1
+        branchLabel.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+        statusBar.addSubview(branchLabel)
         statusBar.addSubview(pathControl)
         statusBar.addSubview(statsLabel)
         NSLayoutConstraint.activate([
             pathControl.leadingAnchor.constraint(equalTo: statusBar.leadingAnchor, constant: 6),
             pathControl.centerYAnchor.constraint(equalTo: statusBar.centerYAnchor),
-            pathControl.trailingAnchor.constraint(lessThanOrEqualTo: statsLabel.leadingAnchor, constant: -8),
+            pathControl.trailingAnchor.constraint(lessThanOrEqualTo: branchLabel.leadingAnchor, constant: -4),
+            branchLabel.trailingAnchor.constraint(equalTo: statsLabel.leadingAnchor, constant: -6),
+            branchLabel.centerYAnchor.constraint(equalTo: statusBar.centerYAnchor),
+            branchLabel.widthAnchor.constraint(lessThanOrEqualTo: statusBar.widthAnchor, multiplier: 0.35),
             pathControl.heightAnchor.constraint(equalToConstant: 22),
 
             statsLabel.trailingAnchor.constraint(equalTo: statusBar.trailingAnchor, constant: -10),
@@ -189,7 +245,7 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
     }
 
     private func setupList() {
-        listScrollView.translatesAutoresizingMaskIntoConstraints = false
+        columns.translatesAutoresizingMaskIntoConstraints = false
         listScrollView.drawsBackground = true
         listScrollView.backgroundColor = .textBackgroundColor
         listScrollView.hasVerticalScroller = true
@@ -197,11 +253,13 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
         listScrollView.autohidesScrollers = true
         listScrollView.scrollerStyle = .overlay
         listScrollView.borderType = .noBorder
-        listScrollView.automaticallyAdjustsContentInsets = false
+        listScrollView.automaticallyAdjustsContentInsets = true
 
         tableView.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
-        tableView.rowHeight = UITuning.paneRowHeight
+        // NSTableView can compute row offsets directly when the delegate
+        // does not implement heightOfRow for every item in the directory.
         tableView.rowSizeStyle = .custom
+        tableView.rowHeight = UITuning.paneRowHeight
         tableView.intercellSpacing = NSSize(width: 0, height: 0)
         tableView.usesAlternatingRowBackgroundColors = true
         tableView.gridStyleMask = []
@@ -227,10 +285,35 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
         addColumn(identifier: "modified", titleKey: "fileList.columns.dateModified", width: 90, minWidth: 84, maxWidth: 170, alignment: .left)
         addColumn(identifier: "kind", titleKey: "fileList.columns.kind", width: 78, minWidth: 56, maxWidth: 140, alignment: .left)
 
+        addColumn(identifier: "permissions", titleKey: "native.info.mode", width: 94, minWidth: 84, maxWidth: 134, alignment: .left)
+        NotificationCenter.default.addObserver(self, selector: #selector(permissionsChanged),
+                                               name: .filemanPermissionsChanged, object: nil)
         listScrollView.documentView = tableView
-        contentContainer.addSubview(listScrollView)
-        listScrollView.pinEdges(to: contentContainer)
+        contentContainer.addSubview(columns)
+        columns.pinEdges(to: contentContainer)
+        for column in [columns.parent, columns.child] {
+            column.enter = { [weak self] path, entry in
+                guard let self else { return }
+                self.delegate?.filePane(self, enterColumn: path, selecting: entry?.path)
+            }
+        }
+        tableView.onColumnArrow = { [weak self] right in
+            guard let self, self.state.viewMode == .columns else { return false }
+            if right {
+                if let path = self.columns.child.path {
+                    self.delegate?.filePane(self, enterColumn: path, selecting: nil)
+                }
+            } else if let path = self.columns.parent.path {
+                self.delegate?.filePane(self, enterColumn: path, selecting: self.state.path)
+            }
+            return true
+        }
 
+        tableView.onCommand = { [weak self] command in self?.delegate?.run(command) }
+        tableView.contextMenu = { [weak self] index in self?.contextMenu(at: index) }
+        tableView.registerForDraggedTypes(FileDrop.types)
+        tableView.setDraggingSourceOperationMask([.copy, .move], forLocal: true)
+        tableView.setDraggingSourceOperationMask(.copy, forLocal: false)
         tableView.onTab = { [weak self] in
             guard let self else { return }
             self.delegate?.filePaneDidRequestSwitchPane(self)
@@ -259,7 +342,9 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
         column.maxWidth = maxWidth
         column.resizingMask = identifier == "name" ? [.autoresizingMask, .userResizingMask] : [.userResizingMask]
         column.headerCell.alignment = alignment
-        column.sortDescriptorPrototype = NSSortDescriptor(key: identifier, ascending: true)
+        if identifier != "permissions" {
+            column.sortDescriptorPrototype = NSSortDescriptor(key: identifier, ascending: true)
+        }
         tableView.addTableColumn(column)
     }
 
@@ -290,6 +375,11 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
         gridView.delegate = self
         gridView.setAccessibilityLabel(L10n.t("native.pane.selectHint"))
 
+        gridView.onCommand = { [weak self] command in self?.delegate?.run(command) }
+        gridView.contextMenu = { [weak self] index in self?.contextMenu(at: index) }
+        gridView.registerForDraggedTypes(FileDrop.types)
+        gridView.setDraggingSourceOperationMask([.copy, .move], forLocal: true)
+        gridView.setDraggingSourceOperationMask(.copy, forLocal: false)
         gridView.onTab = { [weak self] in
             guard let self else { return }
             self.delegate?.filePaneDidRequestSwitchPane(self)
@@ -342,7 +432,7 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
         NSLayoutConstraint.activate([
             spinner.centerXAnchor.constraint(equalTo: contentContainer.centerXAnchor),
             spinner.centerYAnchor.constraint(equalTo: contentContainer.centerYAnchor),
-            emptyStateView.centerXAnchor.constraint(equalTo: contentContainer.centerXAnchor),
+            emptyStateView.centerXAnchor.constraint(equalTo: listScrollView.centerXAnchor),
             emptyStateView.centerYAnchor.constraint(equalTo: contentContainer.centerYAnchor),
             emptyStateView.leadingAnchor.constraint(greaterThanOrEqualTo: contentContainer.leadingAnchor, constant: 16),
             emptyStateView.trailingAnchor.constraint(lessThanOrEqualTo: contentContainer.trailingAnchor, constant: -16),
@@ -358,23 +448,35 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
             state = newState
             return
         }
+        if inlineEditor != nil { finishRename(save: false) }
         state = newState
         reloadFromState(resetScroll: resetScroll)
     }
 
     func reloadFromState(resetScroll: Bool) {
         guard isViewLoaded else { return }
+        tableView.endMarquee()
+        locator.clear()
+        updateGridSize()
+        syncPreview()
         syncSortIndicators()
+        let returningToList = columns.isHidden && state.viewMode != .grid
         applyViewModeFromState()
         reloadCurrentContent()
         updatePathControl()
         updateBanner()
         updateStatus()
         updateLoadingAndEmpty()
-        if resetScroll { scrollToTop() }
+        if resetScroll || returningToList {
+            scrollToTop()
+            if state.viewMode == .columns, let row = state.primaryRow { tableView.scrollRowToVisible(row) }
+        }
     }
 
     private func syncSortIndicators() {
+        if let descriptor = tableView.sortDescriptors.first,
+           descriptor.key == state.sort.field.rawValue,
+           descriptor.ascending == (state.sort.order == .ascending) { return }
         isSyncingSort = true
         tableView.sortDescriptors = [
             NSSortDescriptor(key: state.sort.field.rawValue, ascending: state.sort.order == .ascending)
@@ -382,28 +484,48 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
         isSyncingSort = false
     }
 
+    @objc private func permissionsChanged() {
+        let showPermissions = UserDefaults.standard.bool(forKey: "fileman.showPermissions")
+        for column in tableView.tableColumns.dropFirst() {
+            let hidden = state.viewMode == .columns || (column.identifier.rawValue == "permissions" && !showPermissions)
+            if column.isHidden != hidden { column.isHidden = hidden }
+        }
+    }
+
     private func applyViewModeFromState() {
-        let isList = state.viewMode == .list
-        listScrollView.isHidden = !isList
-        gridScrollView.isHidden = isList
+        columns.isHidden = state.viewMode == .grid
+        gridScrollView.isHidden = !columns.isHidden
+        let browsing = state.viewMode == .columns
+        let name = tableView.tableColumns[0]
+        name.title = browsing ? state.displayTitle() : L10n.t("fileList.columns.name")
+        name.maxWidth = browsing ? 10_000 : 640
+        permissionsChanged()
+        columns.update(state, delegate: delegate, refresh: true)
     }
 
     private func reloadCurrentContent() {
-        reloadList()
+        // Keep the hidden representation out of layout and selection work.
         if state.viewMode == .grid {
+            if tableView.numberOfRows > 0 {
+                isSyncingSelection = true
+                tableView.reloadData()
+                isSyncingSelection = false
+            }
             reloadGrid()
+        } else {
+            if gridView.numberOfSections > 0 && gridView.numberOfItems(inSection: 0) > 0 {
+                isSyncingSelection = true
+                gridView.reloadData()
+                isSyncingSelection = false
+            }
+            reloadList()
         }
     }
 
     private func reloadList() {
         isSyncingSelection = true
         tableView.reloadData()
-        var rows = IndexSet()
-        if !state.selectedPaths.isEmpty {
-            for (index, entry) in state.entries.enumerated() where state.selectedPaths.contains(entry.path) {
-                rows.insert(index)
-            }
-        }
+        let rows = state.selectedRows
         if rows.isEmpty {
             tableView.deselectAll(nil)
         } else {
@@ -415,21 +537,19 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
     private func reloadGrid() {
         isSyncingSelection = true
         gridView.reloadData()
-        var selection = Set<IndexPath>()
-        if !state.selectedPaths.isEmpty {
-            for (index, entry) in state.entries.enumerated() where state.selectedPaths.contains(entry.path) {
-                selection.insert(IndexPath(item: index, section: 0))
-            }
-        }
-        gridView.selectionIndexPaths = selection
+        gridView.selectionIndexPaths = Set(state.selectedRows.map { IndexPath(item: $0, section: 0) })
         isSyncingSelection = false
     }
 
     private func scrollToTop() {
-        if !listScrollView.isHidden {
-            if tableView.numberOfRows > 0 { tableView.scrollRowToVisible(0) }
-            listScrollView.contentView.scroll(to: NSPoint(x: 0, y: 0))
-            listScrollView.reflectScrolledClipView(listScrollView.contentView)
+        if !columns.isHidden {
+            // The overlay table header occupies the clip view's top inset.
+            // Forcing y=0 after scrollRowToVisible hides the first row.
+            let clip = listScrollView.contentView
+            var bounds = clip.bounds
+            bounds.origin = NSPoint(x: 0, y: -max(clip.contentInsets.top, tableView.headerView?.frame.height ?? 0))
+            clip.scroll(to: clip.constrainBoundsRect(bounds).origin)
+            listScrollView.reflectScrolledClipView(clip)
         }
         if !gridScrollView.isHidden {
             gridScrollView.contentView.scroll(to: NSPoint(x: 0, y: 0))
@@ -439,7 +559,7 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
 
     func focusCurrentRepresentation() {
         guard isViewLoaded else { return }
-        if state.viewMode == .list {
+        if state.viewMode != .grid {
             view.window?.makeFirstResponder(tableView)
         } else {
             view.window?.makeFirstResponder(gridView)
@@ -448,9 +568,8 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
 
     func selectEntry(at index: Int) {
         guard isViewLoaded, state.entries.indices.contains(index) else { return }
-        let entry = state.entries[index]
         isSyncingSelection = true
-        if state.viewMode == .list {
+        if state.viewMode != .grid {
             tableView.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
             tableView.scrollRowToVisible(index)
         } else {
@@ -459,9 +578,10 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
             gridView.scrollToItems(at: [path], scrollPosition: .centeredVertically)
         }
         isSyncingSelection = false
-        state.selectedPaths = [entry.path]
-        state.primarySelectedPath = entry.path
+        state.select(rows: IndexSet(integer: index))
+        if state.viewMode == .columns { columns.update(state, delegate: delegate, refresh: false) }
         updateStatus()
+        syncPreview()
         delegate?.filePaneDidChangeSelection(self)
     }
 
@@ -482,6 +602,32 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
             return item
         }
         pathControl.pathItems = items
+        updateBranch()
+    }
+
+    private func updateBranch() {
+        branchLabel.stringValue = state.git?.label ?? ""
+        branchLabel.toolTip = state.git?.root
+        branchLabel.isHidden = branchLabel.stringValue.isEmpty
+    }
+
+    func updateGit() {
+        guard isViewLoaded else { return }
+        updateBranch()
+        if isRenaming { return }
+        if state.viewMode != .grid {
+            let range = tableView.rows(in: tableView.visibleRect)
+            let column = tableView.column(withIdentifier: .init("name"))
+            if column >= 0, range.length > 0 {
+                tableView.reloadData(forRowIndexes: IndexSet(integersIn: range.location..<NSMaxRange(range)),
+                                     columnIndexes: [column])
+            }
+        } else {
+            for case let item as FileGridItem in gridView.visibleItems() {
+                guard let index = gridView.indexPath(for: item)?.item, state.entries.indices.contains(index) else { continue }
+                (item.view as? FileGridItemView)?.configure(entry: state.displayEntry(index))
+            }
+        }
     }
 
     private func segmentIcon(for segment: PathSegment, index: Int) -> NSImage? {
@@ -565,7 +711,7 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
 
     private func updateStatus() {
         let total = state.entries.count
-        let selected = state.selectedPaths.count
+        let selected = state.selectedRows.count
         let compact: String
         let accessibility: String
         if selected == 0 {
@@ -613,30 +759,15 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
     // MARK: - Selection & actions
 
     private func handleSelectionChanged() {
-        if state.viewMode == .list {
-            let indexes = tableView.selectedRowIndexes
-            var paths = Set<String>()
-            var primary: String?
-            for row in indexes where state.entries.indices.contains(row) {
-                paths.insert(state.entries[row].path)
-                if primary == nil { primary = state.entries[row].path }
-            }
-            state.selectedPaths = paths
-            state.primarySelectedPath = primary
+        if state.viewMode != .grid {
+            state.select(rows: tableView.selectedRowIndexes)
         } else {
-            var paths = Set<String>()
-            var primary: String?
-            for indexPath in gridView.selectionIndexPaths.sorted() {
-                if state.entries.indices.contains(indexPath.item) {
-                    paths.insert(state.entries[indexPath.item].path)
-                    if primary == nil { primary = state.entries[indexPath.item].path }
-                }
-            }
-            state.selectedPaths = paths
-            state.primarySelectedPath = primary
+            state.select(rows: IndexSet(gridView.selectionIndexPaths.map(\.item)))
         }
+        if state.viewMode == .columns { columns.update(state, delegate: delegate, refresh: false) }
         updateStatus()
         delegate?.filePaneDidRequestFocus(self)
+        syncPreview()
         delegate?.filePaneDidChangeSelection(self)
     }
 
@@ -650,8 +781,7 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
         let row = tableView.clickedRow
         if state.entries.indices.contains(row) {
             let entry = state.entries[row]
-            state.primarySelectedPath = entry.path
-            state.selectedPaths = [entry.path]
+            state.select(rows: IndexSet(integer: row))
             updateStatus()
             delegate?.filePane(self, didRequestOpen: entry)
         } else {
@@ -659,9 +789,36 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
         }
     }
 
+    private func locate(_ event: NSEvent) -> Bool {
+        guard !state.isLoading && !isRenaming else { return false }
+        return locator.handle(event, entries: state.entries) { [weak self] index in
+            self?.selectEntry(at: index)
+        }
+    }
+
+    func stopPreview() {
+        locator.clear()
+        sidePreview.clear()
+    }
+
+    func syncPreview() {
+        guard isViewLoaded else { return }
+        previewWidth.constant = state.inlinePreview ? state.previewWidth : 0
+        sidePreview.isHidden = !state.inlinePreview
+        guard state.inlinePreview, let delegate else { sidePreview.clear(); return }
+        sidePreview.show(state: state, core: delegate.core)
+    }
+
+    func updateGridSize() {
+        guard isViewLoaded, gridIconSize != state.iconPoints else { return }
+        gridIconSize = state.iconPoints
+        applyGridMetrics()
+    }
+
     private func handleMagnify(_ delta: CGFloat) {
-        let candidate = min(104, max(40, gridIconSize + delta * 190))
+        let candidate = min(128, max(40, gridIconSize + delta * 190))
         guard abs(candidate - gridIconSize) > 0.5 else { return }
+        state.iconPoints = candidate
         gridIconSize = candidate
         applyGridMetrics()
     }
@@ -757,24 +914,25 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
     // MARK: - NSTableViewDataSource / Delegate
 
     func numberOfRows(in tableView: NSTableView) -> Int {
-        state.entries.count
+        state.viewMode != .grid ? state.entries.count : 0
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard let column = tableColumn, state.entries.indices.contains(row) else { return nil }
-        let entry = state.entries[row]
+        let entry = state.displayEntry(row)
         let columnID = column.identifier.rawValue
         if columnID == "name" {
             let identifier = NSUserInterfaceItemIdentifier("cell.name")
             let cell = (tableView.makeView(withIdentifier: identifier, owner: self) as? FileRowCellView)
                 ?? FileRowCellView(mode: .name, identifier: identifier)
-            cell.configureName(entry: entry, provider: iconProvider)
+            cell.configureName(entry: entry, provider: iconProvider, thumbnail: delegate?.mobileThumbnails.request(entry, in: state))
             return cell
         }
         let mode: FileRowCellView.Mode
         switch columnID {
         case "size": mode = .size
         case "modified": mode = .modified
+        case "permissions": mode = .permissions
         default: mode = .kind
         }
         let identifier = NSUserInterfaceItemIdentifier("cell.\(columnID)")
@@ -782,10 +940,6 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
             ?? FileRowCellView(mode: mode, identifier: identifier)
         cell.configureMeta(entry: entry)
         return cell
-    }
-
-    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
-        UITuning.paneRowHeight
     }
 
     func tableView(_ tableView: NSTableView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
@@ -811,7 +965,7 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
     }
 
     func collectionView(_ collectionView: NSCollectionView, numberOfItemsInSection section: Int) -> Int {
-        state.entries.count
+        state.viewMode == .grid ? state.entries.count : 0
     }
 
     func collectionView(
@@ -822,7 +976,10 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
         guard let gridItem = item as? FileGridItem, state.entries.indices.contains(indexPath.item) else {
             return item
         }
-        gridItem.configure(entry: state.entries[indexPath.item], provider: iconProvider, iconSize: gridIconSize)
+        let entry = state.displayEntry(indexPath.item)
+        gridItem.configure(entry: entry, provider: iconProvider, iconSize: gridIconSize,
+                           thumbnail: delegate?.mobileThumbnails.request(entry, in: state),
+                           local: !state.isArchive && state.deviceType == .local && delegate?.canPerform(.refresh) == true)
         return gridItem
     }
 
@@ -834,5 +991,166 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
     func collectionView(_ collectionView: NSCollectionView, didDeselectItemsAt indexPaths: Set<IndexPath>) {
         guard !isSyncingSelection else { return }
         handleSelectionChanged()
+    }
+}
+
+extension FilePaneViewController: NSTextFieldDelegate {
+    private func contextMenu(at index: Int) -> NSMenu? {
+        focusCurrentRepresentation()
+        if state.entries.indices.contains(index) {
+            if !state.selectedRows.contains(index) { selectEntry(at: index) }
+            state.select(rows: state.selectedRows, primary: index)
+        } else {
+            tableView.deselectAll(nil)
+            gridView.deselectAll(nil)
+            handleSelectionChanged()
+        }
+        let menu = NSMenu()
+        let groups: [[FileCommand]] = [
+            [.open, .openDefault, .openFolderTab, .openSplitTab, .preview, .analyzeText, .editText, .forceHex, .info, .reveal],
+            [.pictures, .recursivePictures, .archiveTree],
+            [.newFolder, .newFile, .fromClipboard, .symlink, .rename, .batchRename, .duplicate, .alias, .permissions, .favorite, .pinFolder],
+            [.cut, .copy, .copyPath, .paste, .moveHere, .copyToOther, .moveToOther],
+            [.compare, .checksum, .compareChecksum, .findDuplicates, .searchNames, .searchContent, .analyzeSpace], [.compress, .browseAPK, .extract, .installAPK, .installHAP, .editImage, .convertImage, .convertVideo], [.deviceScreenshot, .deviceLog], [.trash, .delete], [.invert, .inlinePreview, .refresh, .hidden, .copyFolder, .revealFolder, .terminal]
+        ]
+        for group in groups {
+            let enabled = group.filter { delegate?.canPerform($0) == true }
+            guard !enabled.isEmpty else { continue }
+            if !menu.items.isEmpty { menu.addItem(.separator()) }
+            for command in enabled {
+                let item = command.item()
+                if command == .copyPath {
+                    let sub = NSMenu()
+                    for variant in [FileCommand.copyPath, .copyURI, .copyName, .copyRelative]
+                        where delegate?.canPerform(variant) == true {
+                        sub.addItem(variant.item())
+                    }
+                    item.action = nil
+                    item.submenu = sub
+                }
+                menu.addItem(item)
+                if command == .open, !state.isArchive, state.deviceType == .local { addOpenWith(to: menu) }
+            }
+        }
+        if !state.isArchive, !state.selectedRows.isEmpty, delegate?.canPerform(.copyPath) == true {
+            if !menu.items.isEmpty { menu.addItem(.separator()) }
+            addTags(to: menu)
+            addDestinations(to: menu)
+        }
+        return menu.items.isEmpty ? nil : menu
+    }
+
+    func beginRename(_ entry: FileEntry, commit: @escaping (String) -> Void) -> Bool {
+        guard let window = view.window, let row = state.primaryRow, state.entries[row].path == entry.path else { return false }
+        let anchor: NSTextField?
+        if state.viewMode != .grid {
+            tableView.scrollRowToVisible(row)
+            anchor = (tableView.view(atColumn: 0, row: row, makeIfNecessary: true) as? FileRowCellView)?.labelField
+        } else {
+            let index = IndexPath(item: row, section: 0)
+            gridView.scrollToItems(at: [index], scrollPosition: .nearestVerticalEdge)
+            anchor = (gridView.item(at: index)?.view as? FileGridItemView)?.labelField
+        }
+        guard let anchor else { return false }
+        let rect = anchor.convert(anchor.bounds, to: view)
+        let field = NSTextField(string: entry.name)
+        field.font = anchor.font
+        field.frame = NSRect(x: rect.minX - 3, y: rect.midY - 11,
+                             width: max(60, min(max(rect.width + 8, 190), view.bounds.maxX - rect.minX)), height: 22)
+        field.delegate = self
+        field.isAutomaticTextCompletionEnabled = false
+        field.cell?.usesSingleLineMode = true
+        field.cell?.isScrollable = true
+        view.addSubview(field)
+        inlineEditor = field
+        commitName = commit
+        window.makeFirstResponder(field)
+        let stem = entry.isDirectory ? entry.name : (entry.name as NSString).deletingPathExtension
+        (field.currentEditor() as? NSTextView)?.setSelectedRange(NSRange(location: 0, length: stem.utf16.count))
+        return true
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        switch selector {
+        case #selector(NSResponder.cancelOperation(_:)): finishRename(save: false)
+        case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertTab(_:)): finishRename(save: true)
+        default: return false
+        }
+        focusCurrentRepresentation()
+        return true
+    }
+
+    func controlTextDidEndEditing(_ obj: Notification) { finishRename(save: true) }
+
+    private func finishRename(save: Bool) {
+        guard let field = inlineEditor else { return }
+        let name = field.currentEditor()?.string ?? field.stringValue
+        let commit = commitName
+        inlineEditor = nil
+        commitName = nil
+        field.delegate = nil
+        field.removeFromSuperview()
+        if save { commit?(name) }
+    }
+
+    private func writer(_ index: Int) -> NSPasteboardWriting? {
+        guard state.entries.indices.contains(index) else { return nil }
+        if state.isArchive || state.deviceType != .local {
+            return delegate?.promisedItem(state.entries[index], in: state)
+        }
+        guard delegate?.canPerform(.copy) == true else { return nil }
+        return NSURL(fileURLWithPath: state.entries.path(at: index))
+    }
+
+    func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
+        writer(row)
+    }
+
+    func collectionView(_ collectionView: NSCollectionView, pasteboardWriterForItemAt indexPath: IndexPath) -> NSPasteboardWriting? {
+        writer(indexPath.item)
+    }
+
+    private func dropTarget(_ index: Int?) -> String? {
+        guard !state.isArchive, !state.isLoading, state.loadError == nil else { return nil }
+        if let index, state.entries.indices.contains(index) {
+            let entry = state.entries[index]
+            if entry.isDirectory { return entry.path }
+        }
+        return state.path
+    }
+
+    private func operation(_ info: NSDraggingInfo, folderIndex: Int?) -> NSDragOperation {
+        guard let path = dropTarget(folderIndex) else { return [] }
+        return delegate?.operation(for: FileDrop(info), deviceID: state.deviceId, path: path) ?? []
+    }
+
+    private func accept(_ info: NSDraggingInfo, folderIndex: Int?) -> Bool {
+        guard let path = dropTarget(folderIndex) else { return false }
+        return delegate?.accept(FileDrop(info), deviceID: state.deviceId, path: path,
+                                selectIn: path == state.path ? state : nil) == true
+    }
+
+    func tableView(_ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int,
+                   proposedDropOperation dropOperation: NSTableView.DropOperation) -> NSDragOperation {
+        if dropOperation != .on || !state.entries.indices.contains(row) || !state.entries[row].isDirectory {
+            tableView.setDropRow(-1, dropOperation: .on)
+        }
+        return operation(info, folderIndex: dropOperation == .on ? row : nil)
+    }
+
+    func tableView(_ tableView: NSTableView, acceptDrop info: NSDraggingInfo, row: Int,
+                   dropOperation: NSTableView.DropOperation) -> Bool {
+        accept(info, folderIndex: dropOperation == .on ? row : nil)
+    }
+
+    func collectionView(_ collectionView: NSCollectionView, validateDrop info: NSDraggingInfo,
+                        proposedIndexPath proposedDropIndexPath: AutoreleasingUnsafeMutablePointer<NSIndexPath>,
+                        dropOperation proposedDropOperation: UnsafeMutablePointer<NSCollectionView.DropOperation>) -> NSDragOperation {
+        operation(info, folderIndex: proposedDropOperation.pointee == .on ? (proposedDropIndexPath.pointee as IndexPath).item : nil)
+    }
+
+    func collectionView(_ collectionView: NSCollectionView, acceptDrop info: NSDraggingInfo,
+                        indexPath: IndexPath, dropOperation: NSCollectionView.DropOperation) -> Bool {
+        accept(info, folderIndex: dropOperation == .on ? indexPath.item : nil)
     }
 }

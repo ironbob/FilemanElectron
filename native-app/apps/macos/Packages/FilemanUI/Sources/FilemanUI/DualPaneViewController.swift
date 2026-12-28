@@ -6,7 +6,7 @@ import Foundation
 final class DualPaneViewController: NSSplitViewController {
     let leftPane: FilePaneViewController
     let rightPane: FilePaneViewController
-    private var lastSplitWidth: CGFloat = 0
+    private var lastExtent: CGFloat = 0
 
     init(leftState: PaneState, rightState: PaneState, iconProvider: SystemIconProvider, delegate: FilePaneDelegate) {
         self.leftPane = FilePaneViewController(state: leftState, iconProvider: iconProvider, delegate: delegate)
@@ -28,6 +28,7 @@ final class DualPaneViewController: NSSplitViewController {
         leftItem.minimumThickness = 260
         leftItem.holdingPriority = .defaultLow
         let rightItem = NSSplitViewItem(viewController: rightPane)
+        rightItem.canCollapse = true
         rightItem.minimumThickness = 260
         rightItem.holdingPriority = .defaultLow
         addSplitViewItem(leftItem)
@@ -54,20 +55,33 @@ final class DualPaneViewController: NSSplitViewController {
         }
     }
 
+    private var extent: CGFloat {
+        splitView.isVertical ? splitView.bounds.width : splitView.bounds.height
+    }
+
+    func setStacked(_ stacked: Bool) {
+        guard splitView.isVertical == stacked else { return }
+        for item in splitViewItems { item.minimumThickness = stacked ? 145 : 260 }
+        splitView.isVertical = !stacked
+        lastExtent = 0
+        splitView.adjustSubviews()
+        equalizePanesIfNeeded()
+    }
+
     override func viewDidLayout() {
         super.viewDidLayout()
-        let width = splitView.bounds.width
-        guard width > 1, abs(width - lastSplitWidth) > 1 else { return }
-        lastSplitWidth = width
+        let width = extent
+        guard width > 1, abs(width - lastExtent) > 1 else { return }
+        lastExtent = width
         guard let rightItem, !rightItem.isCollapsed else { return }
         splitView.setPosition(width / 2, ofDividerAt: 0)
     }
 
     func equalizePanesIfNeeded() {
         guard let rightItem, !rightItem.isCollapsed else { return }
-        let width = splitView.bounds.width
+        let width = extent
         guard width > 0 else { return }
-        lastSplitWidth = width
+        lastExtent = width
         splitView.setPosition(width / 2, ofDividerAt: 0)
     }
 }

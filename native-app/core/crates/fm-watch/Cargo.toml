@@ -1,0 +1,12 @@
+[package]
+name = "fm-watch"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+
+notify = "8.1"
+
+[dev-dependencies]
+tempfile = { workspace = true }

@@ -1,0 +1,23 @@
+[package]
+name = "fm-adapter-smb"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = []
+libsmb2 = []
+
+[dependencies]
+fm-adapter = { path = "../fm-adapter" }
+async-trait = { workspace = true }
+tokio = { workspace = true }
+libloading = "0.8.9"
+fm-model = { path = "../fm-model" }
+fm-transfer = { path = "../fm-transfer" }
+libc = { workspace = true }
+
+[[example]]
+name = "smb_stream_poc"
+path = "examples/smb_stream_poc.rs"
+required-features = ["libsmb2"]

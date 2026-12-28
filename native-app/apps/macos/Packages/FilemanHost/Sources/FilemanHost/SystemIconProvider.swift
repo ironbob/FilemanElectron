@@ -17,7 +17,7 @@ public final class SystemIconProvider {
 
     private var cache: [String: NSImage] = [:]
     private var inFlight: [String: Task<SendableImage?, Never>] = [:]
-    private var thumbnailCache: [String: NSImage] = [:]
+    private let thumbnailCache = ThumbnailCache(limit: 180, bytes: 16 * 1024 * 1024)
 
     public init() {}
 
@@ -88,9 +88,12 @@ public final class SystemIconProvider {
         return loaded?.image
     }
 
-    public func thumbnail(for url: URL, size: CGSize) async -> NSImage? {
+    public func thumbnail(for url: URL, size: CGSize, modified: Date) async -> NSImage? {
         let key = "thumb:\(url.path):\(Int(size.width))x\(Int(size.height))"
-        if let cached = thumbnailCache[key] { return cached }
+        let version = (key + ":" + String(modified.timeIntervalSince1970)) as NSString
+        if let cached = thumbnailCache.object(forKey: version) { return cached }
+        guard !Task.isCancelled else { return nil }
+        let generation = thumbnailCache.generation
         let request = QLThumbnailGenerator.Request(
             fileAt: url,
             size: size,
@@ -107,7 +110,10 @@ public final class SystemIconProvider {
             }
         }
         guard let image = loaded?.image else { return nil }
-        thumbnailCache[key] = image
+        guard !Task.isCancelled else { return nil }
+        if generation == thumbnailCache.generation {
+            thumbnailCache.setObject(image, forKey: version, cost: Int(size.width * size.height) * 16)
+        }
         return image
     }
 
@@ -143,5 +149,49 @@ public final class SystemIconProvider {
         let image = NSWorkspace.shared.icon(for: type)
         image.size = NSSize(width: 64, height: 64)
         return SendableImage(image: image)
+    }
+}
+
+/// Keep cost estimates only for entries that NSCache still retains.
+@MainActor
+public final class ThumbnailCache {
+    private static let caches = NSHashTable<ThumbnailCache>.weakObjects()
+    private let images = NSCache<NSString, NSImage>()
+    private var costs = [String: Int]()
+    public private(set) var generation = 0
+
+    public init(limit: Int, bytes: Int) {
+        images.countLimit = limit
+        images.totalCostLimit = bytes
+        Self.caches.add(self)
+    }
+
+    public func object(forKey key: NSString) -> NSImage? { images.object(forKey: key) }
+
+    public func setObject(_ image: NSImage, forKey key: NSString, cost: Int) {
+        images.setObject(image, forKey: key, cost: cost)
+        costs[key as String] = cost
+        if costs.count > 2 * images.countLimit { prune() }
+    }
+
+    private func prune() {
+        costs = costs.filter { images.object(forKey: $0.key as NSString) != nil }
+    }
+
+    public static var used: UInt64 {
+        var total = 0
+        for cache in caches.allObjects {
+            cache.prune()
+            total += cache.costs.values.reduce(0, +)
+        }
+        return UInt64(total)
+    }
+
+    public static func clear() {
+        for cache in caches.allObjects {
+            cache.generation += 1
+            cache.images.removeAllObjects()
+            cache.costs.removeAll()
+        }
     }
 }

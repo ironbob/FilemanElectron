@@ -1,0 +1,15 @@
+IOS_PROBE devices=0 backend=libimobiledevice-cffi
+--- unit tests ---
+running 4 tests
+test tests::afc_dictionary_parser ... ok
+test tests::c_string_list_parser_stops_at_null ... ok
+test tests::libimobiledevice_c_ffi_device_list_is_callable ... ok
+test tests::missing_device_reports_unpaired_and_offline ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+--- idevice eval check ---
+    Checking rustls-webpki v0.103.17
+    Checking tokio-rustls v0.26.6
+    Checking idevice v0.1.68
+    Finished `dev` profile [optimized + debuginfo] target(s) in 36.99s

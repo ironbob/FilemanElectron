@@ -3,8 +3,7 @@ import FilemanCoreFFI
 import FilemanHost
 import Foundation
 
-/// Composition root shared with the App target. Phase 0 wires the Mock core; the
-/// live UniFFI implementation will replace it behind the same `FilemanCoreClient`.
+/// The live core is the default. Screenshot fixtures require explicit --mock.
 @MainActor
 public final class FilemanEnvironment {
     public let core: FilemanCoreClient
@@ -14,11 +13,12 @@ public final class FilemanEnvironment {
     public let launchConfig: LaunchConfiguration
     public private(set) var bootstrap: WorkspaceBootstrap?
 
-    public init(launchConfig: LaunchConfiguration = .current) {
+    public init(launchConfig: LaunchConfiguration = .current, dataDirectory: URL? = nil, cacheDirectory: URL? = nil) {
         self.launchConfig = launchConfig
-        let core = MockFilemanCore()
+        let host = FilemanHostBridge()
+        let core: FilemanCoreClient = launchConfig.useMock ? MockFilemanCore() : LiveFilemanCore(host: host, dataDirectory: dataDirectory, cacheDirectory: cacheDirectory, initialDirectory: launchConfig.initialDirectory)
         self.core = core
-        self.hostBridge = FilemanHostBridge()
+        self.hostBridge = host
         self.taskCenter = TaskCenter(core: core)
         self.iconProvider = SystemIconProvider.shared
     }

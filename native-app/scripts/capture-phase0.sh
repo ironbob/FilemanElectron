@@ -11,10 +11,7 @@ mkdir -p "$OUT" "$REPORTS"
 
 if [[ "${1:-}" == "--build" ]]; then
   echo "→ Building Fileman (Debug, ad-hoc)..."
-  (cd "$NATIVE_ROOT/apps/macos" && DISABLE_SWIFTLINT=1 \
-    xcodebuild -project Fileman.xcodeproj -scheme Fileman -configuration Debug \
-      -derivedDataPath DerivedData -clonedSourcePackagesDirPath DerivedData/SourcePackages \
-      -skipPackagePluginValidation -skipMacroValidation build > "$REPORTS/xcodebuild.log" 2>&1)
+  "$NATIVE_ROOT/scripts/build-macos.sh" --dev > "$REPORTS/xcodebuild.log" 2>&1
 fi
 
 [[ -x "$APP/Contents/MacOS/Fileman" ]] || { echo "Fileman.app not found at $APP (run with --build)" >&2; exit 1; }
@@ -28,9 +25,18 @@ front_app() {
 }
 
 kill_fileman() {
-  pkill -f "Fileman.app/Contents/MacOS/Fileman" 2>/dev/null || true
+  if [[ -s "$WORK/pid" ]]; then
+    local pid
+    pid="$(cat "$WORK/pid")"
+    if [[ "$(ps -p "$pid" -o command= || true)" == "$APP/Contents/MacOS/Fileman --mock "*"--ready-file $WORK/"* ]]; then
+      kill "$pid" 2>/dev/null || true
+    fi
+    : > "$WORK/pid"
+  fi
   sleep 0.35
 }
+
+trap kill_fileman EXIT
 
 wait_ready() {
   local file="$1" attempts="${2:-200}"
@@ -59,7 +65,8 @@ launch_and_wait() { # ready-file args...
   local ready="$1"
   shift
   rm -f "$ready"
-  open -na "$APP" --args "$@" --ready-file "$ready"
+  "$APP/Contents/MacOS/Fileman" --mock "$@" --ready-file "$ready" > "$WORK/app.log" 2>&1 &
+  echo "$!" > "$WORK/pid"
   wait_ready "$ready" || { echo "Timed out waiting for $ready" >&2; exit 1; }
   cat "$ready"
 }

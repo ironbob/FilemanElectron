@@ -1,0 +1,211 @@
+import AppKit
+import FilemanCoreFFI
+import SwiftUI
+
+struct ContentSearchView: View {
+    @Bindable var model: ContentSearchModel
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 9) {
+                Text(model.deviceName + "  ·  " + model.root.path)
+                    .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(model.root.path)
+                HStack {
+                    TextField(L10n.t("grep.placeholder"), text: $model.query.pattern)
+                        .focused($focused)
+                    Toggle(L10n.t("native.grep.regex"), isOn: $model.query.isRegex)
+                        .toggleStyle(.button).help(L10n.t("grep.regexTip"))
+                    Toggle("Aa", isOn: $model.query.caseSensitive)
+                        .toggleStyle(.button).help(L10n.t("grep.caseTip")).accessibilityLabel(L10n.t("grep.caseTip"))
+                    Button(L10n.t("grep.search")) { model.start() }
+                        .disabled(model.query.pattern.isEmpty).buttonStyle(.borderedProminent)
+                        .help(L10n.t("native.grep.rerun"))
+                    if model.running { Button(L10n.t("native.file.cancel")) { model.cancel() } }
+                }
+                HStack {
+                    TextField(L10n.t("grep.includePlaceholder"), text: $model.query.include)
+                    TextField(L10n.t("grep.excludePlaceholder"), text: $model.query.exclude)
+                }
+            }.textFieldStyle(.roundedBorder).onSubmit { model.start() }.padding(12)
+            Divider()
+            HStack {
+                if model.running { ProgressView().controlSize(.small) }
+                Text(status).lineLimit(2).help(status).monospacedDigit()
+                Spacer()
+                if let report = model.report, report.truncated {
+                    Text(L10n.t("grep.status.truncated")).foregroundStyle(.orange)
+                }
+            }.padding(.horizontal, 12).padding(.vertical, 8)
+            if let report = model.report, report.binary + report.oversized + report.skipped > 0 {
+                Text(L10n.t("native.grep.skipped", ["binary": "\(report.binary)", "large": "\(report.oversized)",
+                                                   "failed": "\(report.skipped)"]))
+                    .foregroundStyle(.secondary).help(report.examples.joined(separator: "\n"))
+                    .padding(.horizontal, 12).padding(.bottom, 8)
+            }
+            Divider()
+            if model.count == 0 {
+                ContentUnavailableView {
+                    Label(status, systemImage: "text.magnifyingglass").lineLimit(5).textSelection(.enabled)
+                }
+            } else {
+                HSplitView {
+                    SearchResults(model: model, paths: model.paths, groups: model.groups).id(model.generation)
+                        .frame(minWidth: 225, idealWidth: 400, maxWidth: .infinity, maxHeight: .infinity)
+                    context.frame(minWidth: 240, maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(nsColor: .windowBackgroundColor)).onAppear { focused = true }
+    }
+
+    private var status: String {
+        if let error = model.message { return error }
+        if model.running { return L10n.t("grep.status.searching", ["count": model.count.formatted()]) }
+        if model.report != nil {
+            return model.count == 0 ? L10n.t("grep.noMatches") : L10n.t("grep.status.done",
+                ["fileCount": model.paths.count.formatted(), "matchCount": model.count.formatted()])
+        }
+        return L10n.t("grep.status.idle")
+    }
+
+    @ViewBuilder private var context: some View {
+        if let hit = model.selected {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text((hit.path as NSString).lastPathComponent).lineLimit(1).truncationMode(.middle).help(hit.path)
+                        Text(L10n.t("native.grep.location", ["line": "\(hit.line)", "column": "\(hit.column)"]))
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button { model.reveal() } label: {
+                        Image(systemName: "folder")
+                    }.help(L10n.t("native.dupes.go"))
+                }.padding(10)
+                Divider()
+                if let preview = model.preview {
+                    SearchText(value: preview)
+                } else {
+                    Spacer()
+                    if let error = model.previewError { Text(error).padding() }
+                    else { ProgressView().frame(maxWidth: .infinity) }
+                    Spacer()
+                }
+            }
+        } else {
+            Text(L10n.t("native.grep.preview")).foregroundStyle(.secondary)
+        }
+    }
+}
+
+private struct SearchText: NSViewRepresentable {
+    let value: SearchContext
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSTextView.scrollableTextView()
+        let text = scroll.documentView as! NSTextView
+        text.identifier = .init("searchText")
+        text.isEditable = false
+        text.isSelectable = true
+        text.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        text.textContainerInset = NSSize(width: 8, height: 8)
+        text.isAutomaticLinkDetectionEnabled = false
+        return scroll
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        guard let text = scroll.documentView as? NSTextView else { return }
+        if text.string == value.text && text.selectedRange() == value.selection { return }
+        if text.string != value.text { text.string = value.text }
+        text.setSelectedRange(value.selection)
+        text.scrollRangeToVisible(value.selection)
+        text.centerSelectionInVisibleArea(nil)
+    }
+}
+
+private struct SearchResults: NSViewRepresentable {
+    let model: ContentSearchModel
+    let paths: [String]
+    let groups: [String: [ContentHit]]
+
+    func makeCoordinator() -> Coordinator { Coordinator(model) }
+    func makeNSView(context: Context) -> NSScrollView {
+        let table = NSTableView()
+        table.identifier = .init("searchResults")
+        table.headerView = nil
+        table.style = .plain
+        table.rowHeight = 25
+        table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
+        table.addTableColumn(NSTableColumn(identifier: .init("text")))
+        table.delegate = context.coordinator
+        table.dataSource = context.coordinator
+        table.target = context.coordinator
+        table.action = #selector(Coordinator.choose(_:))
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.documentView = table
+        return scroll
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        guard let table = scroll.documentView as? NSTableView else { return }
+        context.coordinator.bind(table, paths, groups)
+    }
+
+    @MainActor final class Coordinator: NSObject, NSTableViewDelegate, NSTableViewDataSource {
+        let model: ContentSearchModel
+        var rows = [(path: String, hit: ContentHit?)]()
+        var count = -1
+
+        init(_ model: ContentSearchModel) { self.model = model }
+
+        func bind(_ table: NSTableView, _ paths: [String], _ groups: [String: [ContentHit]]) {
+            guard count != model.count || rows.first?.path != paths.first else { return }
+            count = model.count
+            rows.removeAll(keepingCapacity: true)
+            for path in paths {
+                rows.append((path, nil))
+                for hit in groups[path] ?? [] { rows.append((path, hit)) }
+            }
+            table.reloadData()
+            if let hit = model.selected, let index = rows.firstIndex(where: { $0.hit == hit }) {
+                table.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+            }
+        }
+
+        func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
+        func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { rows[row].hit != nil }
+        func tableView(_ tableView: NSTableView, isGroupRow row: Int) -> Bool { rows[row].hit == nil }
+
+        @objc func choose(_ table: NSTableView) {
+            let index = table.clickedRow >= 0 ? table.clickedRow : table.selectedRow
+            if rows.indices.contains(index), let hit = rows[index].hit { model.show(hit) }
+        }
+
+        func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+            let (path, hit) = rows[row]
+            let id = NSUserInterfaceItemIdentifier(hit == nil ? "path" : "match")
+            let label = tableView.makeView(withIdentifier: id, owner: self) as? NSTextField ?? NSTextField(labelWithString: "")
+            label.identifier = id
+            label.toolTip = path
+            if let hit {
+                let prefix = "\(hit.line)   "
+                let value = NSMutableAttributedString(string: prefix + hit.text,
+                    attributes: [.font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)])
+                let range = NSRange(location: prefix.utf16.count + hit.highlight.location, length: hit.highlight.length)
+                value.addAttribute(.backgroundColor, value: NSColor.findHighlightColor, range: range)
+                value.addAttribute(.foregroundColor, value: NSColor.black, range: range)
+                label.attributedStringValue = value
+                label.lineBreakMode = .byTruncatingTail
+            } else {
+                let base = model.root.path == "/" ? "/" : model.root.path + "/"
+                label.stringValue = path.hasPrefix(base) ? String(path.dropFirst(base.count)) : path
+                label.lineBreakMode = .byTruncatingMiddle
+                label.font = .systemFont(ofSize: 12, weight: .semibold)
+            }
+            return label
+        }
+    }
+}

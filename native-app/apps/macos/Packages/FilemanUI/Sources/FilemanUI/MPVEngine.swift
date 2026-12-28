@@ -72,7 +72,7 @@ final class MPVEngine: @unchecked Sendable {
         }
         self.mpv = handle
 
-        var layerRef: CAMetalLayer = layer
+        var layerRef = Int64(Int(bitPattern: Unmanaged.passUnretained(layer).toOpaque()))
         let widResult = mpv_set_option(handle, "wid", MPV_FORMAT_INT64, &layerRef)
         Self.logOptionError("wid", widResult, debug: debugLogs)
 

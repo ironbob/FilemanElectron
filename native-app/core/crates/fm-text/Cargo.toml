@@ -1,0 +1,11 @@
+[package]
+name = "fm-text"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+tempfile = { workspace = true }
+fm-model = { path = "../fm-model" }
+serde_json = { workspace = true, features = ["preserve_order", "arbitrary_precision"] }
+regex = "1.12"

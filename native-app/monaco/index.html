@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'; font-src data:; img-src data: blob:; worker-src blob:; base-uri 'none'; form-action 'none'">
+  <meta name="color-scheme" content="light dark">
+  <link rel="stylesheet" href="editor.css">
+  <script src="editor.js" defer></script>
+</head>
+<body>
+  <div id="tools">
+    <select id="language"></select>
+    <button id="undo">↶</button>
+    <button id="redo">↷</button>
+    <button id="find"></button>
+    <button id="replace"></button>
+    <button id="goto"></button>
+    <button id="wrap"></button>
+    <button id="numbers"></button>
+    <button id="minimap"></button>
+    <span class="space"></span>
+    <button id="smaller">−</button>
+    <output id="size"></output>
+    <button id="larger">+</button>
+    <button id="diff"></button>
+  </div>
+  <main>
+    <div id="source"></div>
+    <div id="changes" hidden></div>
+  </main>
+  <div id="status"><span id="encoding"></span><span class="space"></span><span id="position"></span></div>
+</body>
+</html>

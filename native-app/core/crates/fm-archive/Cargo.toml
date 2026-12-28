@@ -1,0 +1,13 @@
+[package]
+name = "fm-archive"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fm-model = { path = "../fm-model" }
+tempfile = { workspace = true }
+uuid = { workspace = true }
+zip = { version = "2.4.2", default-features = false, features = ["deflate"] }
+fm-transfer = { path = "../fm-transfer" }
+libc = { workspace = true }

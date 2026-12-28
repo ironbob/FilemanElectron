@@ -12,11 +12,13 @@
 		5AA344D606E4206EE65B563F /* FilemanHost in Frameworks */ = {isa = PBXBuildFile; productRef = 324D3BBA221C065269DDEAE7 /* FilemanHost */; };
 		60A5EEDF53FDD47FF39EC17B /* FilemanUI in Frameworks */ = {isa = PBXBuildFile; productRef = 526DE029F861EC9C5066CD67 /* FilemanUI */; };
 		703A62E516051C48BFE61CDD /* FilemanCoreFFI in Frameworks */ = {isa = PBXBuildFile; productRef = E7E829EC67419E81564CC72F /* FilemanCoreFFI */; };
+		532CD39D01901F944BDC8C74 /* Fileman.icns in Resources */ = {isa = PBXBuildFile; fileRef = FCCA88477CB73FCA20F54B55 /* Fileman.icns */; };
 		70E38BF567904ECF90341943 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 156AAAB399F2B95CBA95F81E /* Localizable.xcstrings */; };
 		718D5F61E95DD8A107EE488C /* coastline-4k-hevc.mkv in Resources */ = {isa = PBXBuildFile; fileRef = 22ACBA7334ABFDB4B0F0A672 /* coastline-4k-hevc.mkv */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		FCCA88477CB73FCA20F54B55 /* Fileman.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = Fileman.icns; sourceTree = "<group>"; };
 		156AAAB399F2B95CBA95F81E /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		22ACBA7334ABFDB4B0F0A672 /* coastline-4k-hevc.mkv */ = {isa = PBXFileReference; path = "coastline-4k-hevc.mkv"; sourceTree = "<group>"; };
 		3EE920A7E899679F5AFEBD82 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
@@ -53,6 +55,7 @@
 		1134CD133F2A9D3AF9EF3E93 /* Resources */ = {
 			isa = PBXGroup;
 			children = (
+				FCCA88477CB73FCA20F54B55 /* Fileman.icns */,
 				156AAAB399F2B95CBA95F81E /* Localizable.xcstrings */,
 				0783A800D77F52FB2430FEA8 /* Samples */,
 			);
@@ -107,6 +110,7 @@
 				6C15449074CD2EFA060C180C /* Sources */,
 				FCC3A9FC522ABB36F1208252 /* Resources */,
 				A7C762F5D7CCDC10B396FEA6 /* Frameworks */,
+				8312E7A8F14E4FC98135331A /* Embed device and archive tools */,
 			);
 			buildRules = (
 			);
@@ -169,12 +173,41 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				532CD39D01901F944BDC8C74 /* Fileman.icns in Resources */,
 				70E38BF567904ECF90341943 /* Localizable.xcstrings in Resources */,
 				718D5F61E95DD8A107EE488C /* coastline-4k-hevc.mkv in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		8312E7A8F14E4FC98135331A /* Embed device and archive tools */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/DerivedData/smb-deps/universal/lib/libsmb2.7.dylib",
+				"$(SRCROOT)/DerivedData/smb-deps/universal/COPYING",
+				"$(SRCROOT)/DerivedData/smb-deps/universal/LICENCE-LGPL-2.1.txt",
+				"$(SRCROOT)/DerivedData/sevenzip-deps/7zz",
+				"$(SRCROOT)/DerivedData/sevenzip-deps/License.txt",
+			);
+			name = "Embed device and archive tools";
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(FRAMEWORKS_FOLDER_PATH)/libsmb2.7.dylib",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/libsmb2/COPYING",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/libsmb2/LICENCE-LGPL-2.1.txt",
+				"$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/7zz",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/7zip/License.txt",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -eu\nmkdir -p \"$(dirname \"$SCRIPT_OUTPUT_FILE_0\")\" \"$(dirname \"$SCRIPT_OUTPUT_FILE_1\")\"\ncp -L \"$SCRIPT_INPUT_FILE_0\" \"$SCRIPT_OUTPUT_FILE_0\"\ncp \"$SCRIPT_INPUT_FILE_1\" \"$SCRIPT_OUTPUT_FILE_1\"\ncp \"$SCRIPT_INPUT_FILE_2\" \"$SCRIPT_OUTPUT_FILE_2\"\ncodesign --force --sign \"${EXPANDED_CODE_SIGN_IDENTITY:--}\" --timestamp=none \"$SCRIPT_OUTPUT_FILE_0\"\nmkdir -p \"$(dirname \"$SCRIPT_OUTPUT_FILE_3\")\" \"$(dirname \"$SCRIPT_OUTPUT_FILE_4\")\"\ncp \"$SCRIPT_INPUT_FILE_3\" \"$SCRIPT_OUTPUT_FILE_3\"\ncp \"$SCRIPT_INPUT_FILE_4\" \"$SCRIPT_OUTPUT_FILE_4\"\ncodesign --force --options runtime --sign \"${EXPANDED_CODE_SIGN_IDENTITY:--}\" --timestamp=none \"$SCRIPT_OUTPUT_FILE_3\"\n\"$SRCROOT/../../scripts/embed-mobile-tools.sh\"\nPATH=\"/opt/homebrew/bin:/usr/local/bin:$PATH\" \"${NODE_BINARY:-node}\" \"$SRCROOT/../../scripts/bundle-monaco.mjs\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		6C15449074CD2EFA060C180C /* Sources */ = {
@@ -267,7 +300,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_LSMinimumSystemVersion = 26.0;
 				INFOPLIST_KEY_NSHighResolutionCapable = YES;
-				INFOPLIST_KEY_NSHumanReadableCopyright = "Fileman Native Phase 0";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Fileman Native";
 				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -353,7 +386,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_LSMinimumSystemVersion = 26.0;
 				INFOPLIST_KEY_NSHighResolutionCapable = YES;
-				INFOPLIST_KEY_NSHumanReadableCopyright = "Fileman Native Phase 0";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Fileman Native";
 				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",

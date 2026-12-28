@@ -11,3 +11,5 @@ apps/macos/*.xcodeproj/project.xcworkspace/xcuserdata/
 .playwright/
 apps/macos/Packages/*/.build/
 apps/macos/Packages/*/.swiftpm/
+apps/macos/Packages/FilemanCoreFFI/Generated/
+apps/macos/Resources/Fileman.icns

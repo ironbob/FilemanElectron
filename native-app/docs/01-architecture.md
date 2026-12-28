@@ -101,7 +101,7 @@ native-app/
 | **SSH / SFTP** | `ssh2` | **`russh` + `russh-sftp`** | `fm-adapter-ssh` | 纯 Rust 异步，免 OpenSSL/libssh2 交叉编译；完整支持流式、exec、symlink、chmod/chown |
 | **SMB2 / 3** | `@marsaud/smb2` | **`libsmb2`（C-FFI 动态库）** | `fm-adapter-smb` | 成熟稳定、LGPL-2.1 动态链接无 Samba GPL 污染，支持异步流式读写 |
 | **WebDAV** | `webdav` | **`reqwest` + `quick-xml`** | `fm-adapter-webdav` | 纯 Rust 流式传输，可控性高（约 400 行） |
-| **Android (ADB)** | `@devicefarmer/adbkit` | **自研纯 Rust ADB TCP:5037 客户端** + 捆绑 `adb` | `fm-adapter-android` | sync/shell/track-devices 协议简洁可控；`adb` 二进制仍用于拉起 server 与 APK 安装 |
+| **Android (ADB)** | `@devicefarmer/adbkit` | **自研纯 Rust ADB TCP:5037 客户端** + 捆绑 `adb` | `fm-adapter-android` | sync/shell/track-devices 协议简洁可控；`adb` 二进制用于按用户请求拉起服务，安装通过 Rust 客户端向指定序列号发送 sync 与 shell 请求 |
 | **OHOS (HDC)** | `hdcRunner.ts` | **`tokio::process` 封装捆绑 `hdc` + `libusb_shared.dylib`** | `fm-adapter-ohos` | 沿用现有 `ToolPathResolver` 探测优先级（Bundled → `$PATH` → Brew → SDK） |
 | **iOS (AFC)** | `native/iosafc/iosafc.cpp`（N-API） | **`libimobiledevice` C-FFI** | `fm-adapter-ios` | 移除 Node N-API 胶水层，直接复用 dylib 链（Phase 0 同步评估纯 Rust `idevice` crate） |
 | **内容搜索 (Grep)** | 捆绑 `rg` 二进制 + 流式扫描 | **`grep-searcher` + `ignore`**（ripgrep 官方库） | `fm-search` | **不再需要捆绑 `rg` 二进制**，进程内 SIMD 并行搜索；SSH/ADB/OHOS 保留远端 exec grep |
@@ -116,11 +116,29 @@ native-app/
 | **PDF 预览** | `pdfjs-dist` v5 + 手动 polyfill | **`PDFKit`（`PDFView`）** | `FilemanUI` | 零第三方依赖、内存极低、原生搜索与缩放 |
 | **代码/文本/日志预览** | `monaco-editor@0.44`（inline worker） | **`CodeEditTextView` + `SwiftTreeSitter`** | `FilemanUI` | CoreText 渲染，配合 Rust `mmap` 视口读行，告别 Electron worker 坑 |
 | **视频播放** | HTML5 `<video>` | **内置 `MPVKit`（`libmpv` + `CAMetalLayer`）** | `FilemanUI` | 硬件解码全格式（MP4/MOV/HEVC/ProRes/MKV/WebM/FLV/AV1） |
-| **视频转码 / 元信息** | `ffmpeg-static` + `mediainfo.js` | 捆绑 **`ffmpeg` / `ffprobe`** | `fm-transfer` / `fm-mobile` | 保持 H.264/AAC/faststart MP4 转换队列与多媒体元数据归一化输出 |
+| **视频转码 / 元信息** | `ffmpeg-static` + `mediainfo.js` | 内置独立 `ffmpeg`，`ffprobe` 仅用于开发机检查 | `fm-transfer` / `fm-mobile` | 保持 H.264/AAC/faststart MP4 转换队列与多媒体元数据归一化输出 |
 | **Hex 预览与编辑** | Vue DOM 虚拟滚动 | 自定义 `NSView` + `CoreText`（数据由 `fm-hex` 提供） | `FilemanUI` + `fm-hex` | 120Hz 字节级选区联动、64KB 分页窗口缓存 |
 | **国际化** | `vue-i18n` | **`Localizable.xcstrings`** | `Resources` | 一次性脚本转换现有 `zh-CN.ts` / `en-US.ts` |
 
 ---
+
+### APK 双击决策表
+
+| 来源 | 双击行为 | 可用命令 |
+| --- | --- | --- |
+| 本机，有已授权的在线 Android 设备 | 请求当前 ADB 设备列表，显示安装确认窗口 | 安装、浏览安装包、解压、显示简介 |
+| 本机，没有已授权的在线设备 | 按 ZIP 只读浏览 | 浏览安装包、解压、显示简介 |
+| Android 共享存储 | 显示安装确认窗口，固定目标为来源设备 | 安装到本机，禁止跨手机安装 |
+| WebDAV、SFTP、SMB、iOS、HarmonyOS | 暂存只读副本，打开 ZIP 目录，返回上级时回到来源目录 | 受远端预览 256 MiB 限额约束 |
+| 归档内部的 APK | 沿用归档预览 | 禁止安装与嵌套浏览 |
+
+双击和菜单共用 [安装确认窗口](../apps/macos/Packages/FilemanUI/Sources/FilemanUI/PackageInstall.swift)，只有点击「安装」才提交任务。所选序列号和服务端口随任务固定。每个条目开始前重新核对授权，绝不改投另一台设备。本机文件逐块推送，手机文件在设备内复制到随机路径。两条路径共用 `pm install -r -t`，保留已安装应用的数据，允许 testOnly，不启用降级或权限预授予。安装阶段等待设备返回，避免取消时误报最终状态。清理失败会记录临时路径，断线时无法保证设备端清理成功。重试仅重新提交失败和未执行项。
+
+### HAP 双击与安装
+
+本机普通 HAP 双击时查询 hdc 设备，在线时打开确认窗口，离线时浏览 ZIP。右键可直接选择浏览、解压或打开安装窗口重新检测。来自鸿蒙设备的包固定安装到来源设备。其他远端只读预览。归档内部不能安装或嵌套浏览。APK 和 HAP 混选时不允许安装。
+
+[安装队列](../core/crates/fm-ffi/src/install.rs)复用逐项状态、取消和重试。鸿蒙适配器分别通过 hdc 和 bm 安装本机包和设备端包，安装前复核连接键。系统请求发出后等待结果，取消仅停止后续条目。详见[隔离验收范围](local-preview.md#鸿蒙安装队列)。
 
 ## 四、打包、签名、合规与老用户数据迁移
 

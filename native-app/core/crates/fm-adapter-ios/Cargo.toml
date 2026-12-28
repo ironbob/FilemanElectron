@@ -1,0 +1,24 @@
+[package]
+name = "fm-adapter-ios"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fm-adapter = { path = "../fm-adapter" }
+fm-transfer = { path = "../fm-transfer" }
+tokio = { workspace = true }
+async-trait = { workspace = true }
+fm-model = { path = "../fm-model" }
+libc = { workspace = true }
+libloading = "0.8.9"
+# Evaluation-only optional path (off by default); see docs/phase0-reports/core-poc.md.
+idevice = { version = "0.1.68", optional = true }
+
+[features]
+default = []
+rust-idevice-eval = ["dep:idevice"]
+
+[[example]]
+name = "ios_probe"
+path = "examples/ios_probe.rs"

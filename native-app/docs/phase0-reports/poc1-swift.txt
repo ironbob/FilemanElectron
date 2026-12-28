@@ -1,0 +1,10 @@
+POC1_SWIFT init_core dirs_created=true swifts=Generated+UniFFI0.28
+POC1_SWIFT host_bridge app_active=true keychain_roundtrip=true ffmpeg=/opt/homebrew/bin/ffmpeg
+POC1_SWIFT list_devices count=1 first=local capabilities_flags=22
+POC1_SWIFT paths segments=6 labels=Macintosh HD>Users>demo>Archive.zip>docs>readme.md archive_root_index=3 parent=/Users/demo/Archive.zip::docs
+POC1_SWIFT preview id_len=36 local_path=/var/folders/jw/5mwwlr9d6t51k0rpdmdw9q600000gn/T/fileman-poc1-A0D71B8F-B8C4-4602-889A-C4A38DB8BCBE/preview-sample.mkv size=16 exists=true temp=false
+POC1_SWIFT throttle steps=90 step_ms=16 total_ms=1652.1 events=19 gaps_samples=18 steady_min_gap_ms=90.2 steady_median_gap_ms=92.2 max_gap_ms=109.3 final_status=completed completed=90 emitted_batches=19 main_actor_ticks=240 main_actor_max_gap_ms=10.75
+POC1_SWIFT cancel runs=5 max_cancel_to_cancelled_ms=1.793 median_ms=1.677 active_after=0 leaks=0 unknown_cancel_false=true
+POC1_SWIFT list_dir_100k_sorted calls=3 min_ms=352.4 median_ms=353.5 last_ms=353.5 entries=100000 sorted_ok=true target_lt_150ms=false
+POC1_SWIFT shutdown ok=true active_after=0 uninitialized_rejected=true
+POC1_SWIFT RESULT=PASS failures=0

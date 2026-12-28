@@ -1,0 +1,19 @@
+[package]
+name = "fm-adapter-ssh"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fm-adapter = { path = "../fm-adapter" }
+async-trait = { workspace = true }
+fm-model = { path = "../fm-model" }
+fm-transfer = { path = "../fm-transfer" }
+libc = { workspace = true }
+russh = { workspace = true }
+russh-sftp = { workspace = true }
+tokio = { workspace = true }
+
+[[example]]
+name = "ssh_stream_poc"
+path = "examples/ssh_stream_poc.rs"

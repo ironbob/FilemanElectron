@@ -2,6 +2,7 @@ import AppKit
 import FilemanCoreFFI
 import FilemanHost
 import Foundation
+import UniformTypeIdentifiers
 
 // MARK: - Tag dots
 
@@ -33,15 +34,15 @@ private final class TagDotsView: NSView {
 @MainActor
 final class FileRowCellView: NSTableCellView {
     enum Mode {
-        case name, size, modified, kind
+        case name, size, modified, kind, permissions
     }
 
     private let mode: Mode
-    private let iconImageView = NSImageView()
-    private let labelField = NSTextField(labelWithString: "")
-    private let tagsView = TagDotsView()
-    private let gitLabel = NSTextField(labelWithString: "")
-    private let trailingStack = NSStackView()
+    private lazy var iconImageView = NSImageView()
+    let labelField = NSTextField(labelWithString: "")
+    private lazy var tagsView = TagDotsView()
+    private var badgeColor: NSColor = .systemOrange
+    private(set) lazy var gitLabel = NSTextField(labelWithString: "")
     private var iconTask: Task<Void, Never>?
     private var representedPath: String = ""
 
@@ -52,7 +53,7 @@ final class FileRowCellView: NSTableCellView {
         switch mode {
         case .name:
             configureNameLayout()
-        case .size, .modified, .kind:
+        case .size, .modified, .kind, .permissions:
             configureMetaLayout()
         }
     }
@@ -61,76 +62,65 @@ final class FileRowCellView: NSTableCellView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    private func configureNameLayout() {
-        iconImageView.translatesAutoresizingMaskIntoConstraints = false
-        iconImageView.imageScaling = .scaleProportionallyDown
-        iconImageView.setContentHuggingPriority(.required, for: .horizontal)
-        iconImageView.setContentCompressionResistancePriority(.required, for: .horizontal)
+    func isNameWhitespace(at point: NSPoint) -> Bool {
+        guard mode == .name, labelField.frame.width > 0 else { return false }
+        let textEnd = labelField.frame.minX + ceil(labelField.intrinsicContentSize.width)
+        return point.x > textEnd + 4 && point.x < labelField.frame.maxX
+    }
 
-        labelField.translatesAutoresizingMaskIntoConstraints = false
+    private func configureNameLayout() {
+        iconImageView.imageScaling = .scaleProportionallyDown
         labelField.font = .systemFont(ofSize: 13)
         labelField.textColor = .labelColor
         labelField.lineBreakMode = .byTruncatingMiddle
         labelField.maximumNumberOfLines = 1
-        labelField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        labelField.setContentHuggingPriority(.defaultLow, for: .horizontal)
-
-        tagsView.translatesAutoresizingMaskIntoConstraints = false
-        tagsView.setContentHuggingPriority(.required, for: .horizontal)
-        tagsView.setContentCompressionResistancePriority(.required, for: .horizontal)
-
-        gitLabel.translatesAutoresizingMaskIntoConstraints = false
         gitLabel.font = .monospacedSystemFont(ofSize: 10, weight: .bold)
         gitLabel.textColor = .systemOrange
-        gitLabel.setContentHuggingPriority(.required, for: .horizontal)
-        gitLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
-
-        trailingStack.translatesAutoresizingMaskIntoConstraints = false
-        trailingStack.orientation = .horizontal
-        trailingStack.alignment = .centerY
-        trailingStack.spacing = 4
-        trailingStack.setHuggingPriority(.required, for: .horizontal)
-        trailingStack.setContentCompressionResistancePriority(.required, for: .horizontal)
-        trailingStack.addArrangedSubview(tagsView)
-        trailingStack.addArrangedSubview(gitLabel)
-
         addSubview(iconImageView)
         addSubview(labelField)
-        addSubview(trailingStack)
-        self.imageView = iconImageView
-        self.textField = labelField
-
-        NSLayoutConstraint.activate([
-            iconImageView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
-            iconImageView.centerYAnchor.constraint(equalTo: centerYAnchor),
-            iconImageView.widthAnchor.constraint(equalToConstant: 17),
-            iconImageView.heightAnchor.constraint(equalToConstant: 17),
-
-            labelField.leadingAnchor.constraint(equalTo: iconImageView.trailingAnchor, constant: 5),
-            labelField.centerYAnchor.constraint(equalTo: centerYAnchor),
-            labelField.trailingAnchor.constraint(lessThanOrEqualTo: trailingStack.leadingAnchor, constant: -3),
-
-            trailingStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -5),
-            trailingStack.centerYAnchor.constraint(equalTo: centerYAnchor),
-            trailingStack.leadingAnchor.constraint(greaterThanOrEqualTo: labelField.trailingAnchor, constant: 3)
-        ])
+        addSubview(tagsView)
+        addSubview(gitLabel)
+        imageView = iconImageView
+        textField = labelField
     }
 
     private func configureMetaLayout() {
-        labelField.translatesAutoresizingMaskIntoConstraints = false
         labelField.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
         labelField.textColor = .secondaryLabelColor
         labelField.lineBreakMode = .byTruncatingTail
         labelField.maximumNumberOfLines = 1
         labelField.alignment = mode == .size ? .right : .left
         addSubview(labelField)
-        self.textField = labelField
+        textField = labelField
+    }
 
-        NSLayoutConstraint.activate([
-            labelField.leadingAnchor.constraint(equalTo: leadingAnchor, constant: mode == .size ? 4 : 6),
-            labelField.trailingAnchor.constraint(equalTo: trailingAnchor, constant: mode == .size ? -8 : -6),
-            labelField.centerYAnchor.constraint(equalTo: centerYAnchor)
-        ])
+    // Fixed-height cells use the actual column bounds. Keep the native label
+    // and image views for selection styling, accessibility and inline editing.
+    override func layout() {
+        super.layout()
+        func rect(_ x: CGFloat, _ width: CGFloat, _ height: CGFloat) -> NSRect {
+            NSRect(x: x, y: floor(bounds.midY - height / 2), width: max(0, width), height: height)
+        }
+        let height = ceil(labelField.intrinsicContentSize.height)
+        guard mode == .name else {
+            labelField.frame = rect(mode == .size ? 4 : 6, bounds.width - 12, height)
+            return
+        }
+        iconImageView.frame = rect(4, 17, 17)
+        var right = bounds.width - 5
+        if !gitLabel.isHidden {
+            let badge = gitLabel.intrinsicContentSize
+            right -= ceil(badge.width)
+            gitLabel.frame = rect(right, ceil(badge.width), ceil(badge.height))
+            right -= 4
+        }
+        if !tagsView.isHidden {
+            let width = min(tagsView.intrinsicContentSize.width, max(0, right - 46))
+            right -= width
+            tagsView.frame = rect(right, width, 8)
+            right -= 3
+        }
+        labelField.frame = rect(26, right - 26, height)
     }
 
     override var backgroundStyle: NSView.BackgroundStyle {
@@ -142,38 +132,65 @@ final class FileRowCellView: NSTableCellView {
         switch mode {
         case .name:
             labelField.textColor = emphasized ? .alternateSelectedControlTextColor : .labelColor
-            gitLabel.textColor = emphasized ? .alternateSelectedControlTextColor : .systemOrange
-        case .size, .modified, .kind:
+            gitLabel.textColor = emphasized ? .alternateSelectedControlTextColor : badgeColor
+        case .size, .modified, .kind, .permissions:
             labelField.textColor = emphasized ? .alternateSelectedControlTextColor : .secondaryLabelColor
         }
     }
 
-    func configureName(entry: FileEntry, provider: SystemIconProvider) {
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        iconTask?.cancel()
+        iconTask = nil
+    }
+
+    func configureName(entry: FileEntry, provider: SystemIconProvider, thumbnail: MobileThumbnails.Request?) {
         representedPath = entry.path
         labelField.stringValue = entry.name
-        labelField.toolTip = entry.path
+        labelField.toolTip = entry.symlinkTarget.map { entry.path + " → " + $0 } ?? entry.path
         tagsView.tags = entry.colorTags
-        if let git = entry.gitStatus {
-            gitLabel.stringValue = git.letter
+        badgeColor = entry.gitStatus?.tint ?? .secondaryLabelColor
+        updateColorsForBackgroundStyle()
+        if entry.kind == .symlink || entry.gitStatus != nil {
+            gitLabel.stringValue = [entry.kind == .symlink ? "↗" : nil, entry.gitStatus?.letter]
+                .compactMap { $0 }.joined(separator: " ")
             gitLabel.isHidden = false
         } else {
             gitLabel.stringValue = ""
             gitLabel.isHidden = true
         }
+        needsLayout = true
         setAccessibilityLabel(entry.name)
 
         iconTask?.cancel()
-        if let cached = provider.cachedIcon(for: entry) {
-            iconImageView.image = cached
-            return
-        }
-        let fallback = Symbol.image(entry.kind == .dir ? "folder" : "doc", pointSize: 13)
-        iconImageView.image = fallback
+        let cached = provider.cachedIcon(for: entry)
+        iconImageView.image = cached ?? Symbol.image(entry.kind == .dir ? "folder" : "doc", pointSize: 13)
+        guard thumbnail != nil || cached == nil else { return }
         iconTask = Task { @MainActor [weak self] in
-            let image = await provider.icon(for: entry)
-            guard let self, !Task.isCancelled, self.representedPath == entry.path, let image else { return }
-            self.iconImageView.image = image
+            if cached == nil, let image = await provider.icon(for: entry), !Task.isCancelled {
+                self?.iconImageView.image = image
+            }
+            guard !Task.isCancelled, let image = await thumbnail?(), !Task.isCancelled,
+                  self?.representedPath == entry.path else { return }
+            self?.iconImageView.image = image
         }
+    }
+
+    private static func permissions(_ mode: UInt32) -> String {
+        var result = ""
+        for index in 0..<3 {
+            let bits = (mode >> (6 - index * 3)) & 7
+            result += bits & 4 == 0 ? "-" : "r"
+            result += bits & 2 == 0 ? "-" : "w"
+            let executable = bits & 1 != 0
+            if mode & (0o4000 >> index) != 0 {
+                let special = index == 2 ? "t" : "s"
+                result += executable ? special : special.uppercased()
+            } else {
+                result += executable ? "x" : "-"
+            }
+        }
+        return result
     }
 
     func configureMeta(entry: FileEntry) {
@@ -185,10 +202,17 @@ final class FileRowCellView: NSTableCellView {
             labelField.stringValue = Format.date(entry.modifiedTime)
         case .kind:
             labelField.stringValue = Format.fileKind(entry)
+        case .permissions:
+            labelField.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+            labelField.stringValue = entry.mode.map { Self.permissions($0) } ?? "—"
         case .name:
             break
         }
-        labelField.toolTip = labelField.stringValue
+        if mode == .permissions, let bits = entry.mode {
+            labelField.toolTip = String(format: "%04o", bits & 0o7777)
+        } else {
+            labelField.toolTip = labelField.stringValue
+        }
         updateColorsForBackgroundStyle()
     }
 }
@@ -199,6 +223,8 @@ final class FileRowCellView: NSTableCellView {
 final class FileGridItemView: NSView {
     let iconImageView = NSImageView()
     let labelField = NSTextField(labelWithString: "")
+    let gitLabel = NSTextField(labelWithString: "")
+    private var badgeColor: NSColor = .systemOrange
     private(set) var entryPath: String = ""
     private(set) var tags: [FileColorTag] = []
     private(set) var isSelectedForDisplay = false
@@ -218,6 +244,9 @@ final class FileGridItemView: NSView {
         labelField.maximumNumberOfLines = 1
         addSubview(iconImageView)
         addSubview(labelField)
+        gitLabel.font = .monospacedSystemFont(ofSize: 11, weight: .bold)
+        gitLabel.isHidden = true
+        addSubview(gitLabel)
     }
 
     required init?(coder: NSCoder) {
@@ -242,9 +271,10 @@ final class FileGridItemView: NSView {
         labelField.frame = NSRect(
             x: 8,
             y: 10 + icon + 5,
-            width: bounds.width - 16,
+            width: bounds.width - (gitLabel.isHidden ? 16 : 30),
             height: 16
         )
+        gitLabel.frame = NSRect(x: bounds.width - 20, y: 10 + icon + 6, width: 14, height: 16)
     }
 
     override func viewDidMoveToWindow() {
@@ -280,8 +310,13 @@ final class FileGridItemView: NSView {
     func configure(entry: FileEntry) {
         entryPath = entry.path
         tags = entry.colorTags
-        labelField.stringValue = entry.name
-        labelField.toolTip = entry.path
+        gitLabel.stringValue = entry.gitStatus?.letter ?? ""
+        gitLabel.isHidden = entry.gitStatus == nil
+        badgeColor = entry.gitStatus?.tint ?? .secondaryLabelColor
+        refreshSelectionAppearance()
+        needsLayout = true
+        labelField.stringValue = entry.kind == .symlink ? "↗ " + entry.name : entry.name
+        labelField.toolTip = entry.symlinkTarget.map { entry.path + " → " + $0 } ?? entry.path
         needsDisplay = true
         setAccessibilityLabel(entry.name)
     }
@@ -293,6 +328,7 @@ final class FileGridItemView: NSView {
     }
 
     private func refreshSelectionAppearance() {
+        gitLabel.textColor = (isSelectedForDisplay && windowIsActive) ? .alternateSelectedControlTextColor : badgeColor
         labelField.textColor = (isSelectedForDisplay && windowIsActive) ? .alternateSelectedControlTextColor : .labelColor
         needsDisplay = true
     }
@@ -332,22 +368,37 @@ final class FileGridItem: NSCollectionViewItem {
         iconTask = nil
     }
 
-    func configure(entry: FileEntry, provider: SystemIconProvider, iconSize: CGFloat) {
+    func configure(entry: FileEntry, provider: SystemIconProvider, iconSize: CGFloat,
+                   thumbnail: MobileThumbnails.Request?, local: Bool) {
         guard let gridView else { return }
         representedPath = entry.path
         gridView.configure(entry: entry)
         gridView.iconSize = iconSize
         gridView.setSelected(isSelected)
         iconTask?.cancel()
-        if let cached = provider.cachedIcon(for: entry) {
-            gridView.iconImageView.image = cached
-            return
-        }
-        gridView.iconImageView.image = Symbol.image(entry.kind == .dir ? "folder" : "doc", pointSize: 22)
+        let cached = provider.cachedIcon(for: entry)
+        let type = entry.fileExtension.flatMap { UTType(filenameExtension: $0) }
+        let richPreview = local && entry.kind == .file &&
+            (type?.conforms(to: .image) == true || type?.conforms(to: .movie) == true || type == .pdf)
+        gridView.iconImageView.image = cached ?? Symbol.image(entry.kind == .dir ? "folder" : "doc", pointSize: 22)
+        guard richPreview || thumbnail != nil || cached == nil else { return }
         iconTask = Task { @MainActor [weak self, weak gridView] in
-            let image = await provider.icon(for: entry)
-            guard let self, let gridView, !Task.isCancelled, self.representedPath == entry.path, let image else { return }
-            gridView.iconImageView.image = image
+            if cached == nil, let image = await provider.icon(for: entry), !Task.isCancelled {
+                gridView?.iconImageView.image = image
+            }
+            guard !Task.isCancelled, self?.representedPath == entry.path else { return }
+            if let thumbnail {
+                if let image = await thumbnail(), !Task.isCancelled, self?.representedPath == entry.path {
+                    gridView?.iconImageView.image = image
+                }
+                return
+            }
+            guard richPreview, let self, let gridView else { return }
+            let size = CGSize(width: iconSize, height: iconSize)
+            let thumb = await provider.thumbnail(for: URL(fileURLWithPath: entry.path), size: size, modified: entry.modifiedTime)
+            if !Task.isCancelled, self.representedPath == entry.path, let thumb {
+                gridView.iconImageView.image = thumb
+            }
         }
     }
 }
@@ -356,18 +407,87 @@ final class FileGridItem: NSCollectionViewItem {
 
 @MainActor
 final class PaneTableView: NSTableView {
+    var locate: ((NSEvent) -> Bool)?
+    var onCommand: ((FileCommand) -> Void)?
+    var contextMenu: ((Int) -> NSMenu?)?
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        onInteraction?()
+        let point = convert(event.locationInWindow, from: nil)
+        return contextMenu?(row(at: point))
+    }
+
     var onTab: (() -> Void)?
     var onOpen: (() -> Void)?
     var onInteraction: (() -> Void)?
+    var onColumnArrow: ((Bool) -> Bool)?
 
     override var acceptsFirstResponder: Bool { true }
 
+    private var marquee: MarqueeSelection?
+
+    func canStartMarquee(at point: NSPoint) -> Bool {
+        let row = row(at: point)
+        guard row >= 0 else { return point.y >= 0 }
+        // Keep icons, filenames, badges and all metadata columns available for file drags.
+        let column = column(at: point)
+        guard column >= 0, tableColumns[column].identifier.rawValue == "name",
+              let cell = view(atColumn: column, row: row, makeIfNecessary: false) as? FileRowCellView
+        else { return false }
+        return cell.isNameWhitespace(at: cell.convert(point, from: self))
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: window)
+        endMarquee()
+        super.viewWillMove(toWindow: newWindow)
+        if let newWindow {
+            NotificationCenter.default.addObserver(self, selector: #selector(windowLostFocus),
+                                                   name: NSWindow.didResignKeyNotification, object: newWindow)
+        }
+    }
+
+    @objc private func windowLostFocus() { endMarquee(restore: true) }
+
+    func endMarquee(restore: Bool = false, click: Bool = false) {
+        let pending = marquee
+        marquee = nil
+        pending?.finish(restore: restore, click: click)
+    }
+
     override func mouseDown(with event: NSEvent) {
+        endMarquee()
         onInteraction?()
-        super.mouseDown(with: event)
+        let point = convert(event.locationInWindow, from: nil)
+        guard event.clickCount == 1, event.modifierFlags.intersection([.shift, .control, .option]).isEmpty,
+              canStartMarquee(at: point) else {
+            super.mouseDown(with: event)
+            return
+        }
+        guard window?.makeFirstResponder(self) == true else { return }
+        marquee = MarqueeSelection(table: self, origin: point, additive: event.modifierFlags.contains(.command))
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let marquee else { super.mouseDragged(with: event); return }
+        marquee.drag(event)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard marquee != nil else { super.mouseUp(with: event); return }
+        endMarquee(click: true)
     }
 
     override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 && marquee != nil { endMarquee(restore: true); return }
+        if (event.keyCode == 123 || event.keyCode == 124),
+           event.modifierFlags.intersection([.control, .command, .option, .shift]).isEmpty,
+           onColumnArrow?(event.keyCode == 124) == true { return }
+        if event.modifierFlags.intersection([.control, .command, .option, .shift]).isEmpty {
+            if event.keyCode == 36 || event.keyCode == 76 || event.keyCode == 120 { onCommand?(.rename); return }
+            if event.keyCode == 49 { onCommand?(.preview); return }
+            if event.keyCode == 117 { onCommand?(.trash); return }
+        }
         if event.keyCode == 48 {
             onTab?()
             return
@@ -376,12 +496,23 @@ final class PaneTableView: NSTableView {
             onOpen?()
             return
         }
+        if locate?(event) == true { return }
         super.keyDown(with: event)
     }
 }
 
 @MainActor
 final class PaneCollectionView: NSCollectionView {
+    var locate: ((NSEvent) -> Bool)?
+    var onCommand: ((FileCommand) -> Void)?
+    var contextMenu: ((Int) -> NSMenu?)?
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        onInteraction?()
+        let point = convert(event.locationInWindow, from: nil)
+        return contextMenu?(indexPathForItem(at: point)?.item ?? -1)
+    }
+
     var onTab: (() -> Void)?
     var onOpen: (() -> Void)?
     var onInteraction: (() -> Void)?
@@ -403,6 +534,11 @@ final class PaneCollectionView: NSCollectionView {
     }
 
     override func keyDown(with event: NSEvent) {
+        if event.modifierFlags.intersection([.control, .command, .option, .shift]).isEmpty {
+            if event.keyCode == 36 || event.keyCode == 76 || event.keyCode == 120 { onCommand?(.rename); return }
+            if event.keyCode == 49 { onCommand?(.preview); return }
+            if event.keyCode == 117 { onCommand?(.trash); return }
+        }
         if event.keyCode == 48 {
             onTab?()
             return
@@ -411,6 +547,7 @@ final class PaneCollectionView: NSCollectionView {
             onOpen?()
             return
         }
+        if locate?(event) == true { return }
         super.keyDown(with: event)
     }
 

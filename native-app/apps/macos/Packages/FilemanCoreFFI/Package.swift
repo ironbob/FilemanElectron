@@ -8,9 +8,20 @@ let package = Package(
         .library(name: "FilemanCoreFFI", targets: ["FilemanCoreFFI"]),
     ],
     targets: [
+        .binaryTarget(name: "fm_ffiFFI", path: "Generated/FilemanCoreFFI.xcframework"),
+        .target(
+            name: "FilemanRust",
+            dependencies: ["fm_ffiFFI"],
+            path: "Generated/Swift",
+            swiftSettings: [.swiftLanguageMode(.v5)],
+            linkerSettings: [.linkedLibrary("iconv"), .linkedLibrary("sqlite3"), .linkedFramework("CoreServices"),
+                             .linkedFramework("Security"), .linkedFramework("SystemConfiguration")]
+        ),
         .target(
             name: "FilemanCoreFFI",
+            dependencies: ["FilemanRust"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
+        .testTarget(name: "FilemanCoreFFITests", dependencies: ["FilemanCoreFFI"]),
     ]
 )

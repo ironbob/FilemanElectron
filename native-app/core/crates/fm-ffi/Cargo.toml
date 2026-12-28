@@ -1,0 +1,42 @@
+[package]
+name = "fm-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "fm_ffi"
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "uniffi-bindgen.rs"
+
+[dependencies]
+libwebp-sys = { version = "=0.14.5", default-features = false, features = ["std"] }
+tempfile = { workspace = true }
+fm-mobile = { path = "../fm-mobile" }
+fm-compare = { path = "../fm-compare" }
+fm-text = { path = "../fm-text" }
+serde_json = { workspace = true }
+fm-hex = { path = "../fm-hex" }
+fm-search = { path = "../fm-search" }
+fm-adapter-smb = { path = "../fm-adapter-smb" }
+fm-adapter = { path = "../fm-adapter" }
+fm-adapter-local = { path = "../fm-adapter-local" }
+fm-model = { path = "../fm-model" }
+fm-transfer = { path = "../fm-transfer" }
+tokio = { workspace = true }
+thiserror = { workspace = true }
+uniffi = { workspace = true }
+uuid = { workspace = true }
+fm-watch = { path = "../fm-watch" }
+fm-storage = { path = "../fm-storage" }
+fm-archive = { path = "../fm-archive" }
+fm-adapter-ssh = { path = "../fm-adapter-ssh" }
+fm-adapter-webdav = { path = "../fm-adapter-webdav" }
+fm-adapter-android = { path = "../fm-adapter-android" }
+async-trait = { workspace = true }
+libc = { workspace = true }
+fm-adapter-ios = { path = "../fm-adapter-ios" }
+fm-adapter-ohos = { path = "../fm-adapter-ohos" }

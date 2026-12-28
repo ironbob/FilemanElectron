@@ -1,0 +1,11 @@
+[package]
+name = "fm-compare"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fm-model = { path = "../fm-model" }
+similar = "2.7"
+time = { version = "0.3", features = ["parsing"] }
+unicode-normalization = "0.1"

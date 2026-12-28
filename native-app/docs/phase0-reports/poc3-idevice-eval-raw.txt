@@ -1,0 +1,25 @@
+    Checking base64 v0.23.1
+    Checking quick-xml v0.42.0
+    Checking bytes v1.12.2
+    Checking once_cell v1.21.4
+    Checking chacha20 v0.10.2
+    Checking indexmap v2.15.0
+    Checking tracing-core v0.1.37
+    Checking base64 v0.22.1
+   Compiling fm-adapter-ios v0.1.0 (/Users/wtb/work_space/FilemanElectron/native-app/core/crates/fm-adapter-ios)
+    Checking tokio v1.55.0
+    Checking time v0.3.55
+    Checking rand v0.10.5
+   Compiling serde_derive v1.0.230
+   Compiling thiserror-impl v2.0.22
+   Compiling tracing-attributes v0.1.32
+    Checking tracing v0.1.45
+    Checking thiserror v2.0.22
+    Checking serde v1.0.230
+    Checking plist v1.11.0
+    Checking fm-model v0.1.0 (/Users/wtb/work_space/FilemanElectron/native-app/core/crates/fm-model)
+    Checking plist-macro v0.1.6
+    Checking rustls-webpki v0.103.17
+    Checking tokio-rustls v0.26.6
+    Checking idevice v0.1.68
+    Finished `dev` profile [optimized + debuginfo] target(s) in 36.99s

@@ -36,7 +36,7 @@ public enum ChecksumAlgo: String, Sendable, Codable {
 }
 
 public enum FileColorTag: String, Sendable, Codable, CaseIterable, Hashable {
-    case red, orange, yellow, green, blue, purple, gray
+    case red, orange, yellow, green, blue, purple, gray, teal
 }
 
 public enum GitStatusBadge: String, Sendable, Codable, Hashable {
@@ -46,10 +46,10 @@ public enum GitStatusBadge: String, Sendable, Codable, Hashable {
         switch self {
         case .modified: "M"
         case .added: "A"
-        case .untracked: "?"
+        case .untracked: "U"
         case .deleted: "D"
         case .renamed: "R"
-        case .conflicted: "!"
+        case .conflicted: "C"
         }
     }
 }
@@ -393,7 +393,7 @@ public struct PathSegment: Sendable, Hashable {
     }
 }
 
-public struct SortSpec: Sendable, Hashable {
+public struct SortSpec: Sendable, Codable, Hashable {
     public enum Field: String, Sendable, CaseIterable, Codable {
         case name, modified, size, kind
     }
@@ -415,13 +415,19 @@ public struct SortSpec: Sendable, Hashable {
 
 public struct DirectoryListing: Sendable {
     public var directoryPath: String
-    public var entries: [FileEntry]
+    public let entries: DirectoryRows
     public var totalCount: Int
 
     public init(directoryPath: String, entries: [FileEntry], totalCount: Int? = nil) {
         self.directoryPath = directoryPath
-        self.entries = entries
+        self.entries = DirectoryRows(entries)
         self.totalCount = totalCount ?? entries.count
+    }
+
+    init(directoryPath: String, rows: DirectoryRows, totalCount: Int) {
+        self.directoryPath = directoryPath
+        self.entries = rows
+        self.totalCount = totalCount
     }
 }
 
@@ -460,6 +466,7 @@ public struct SidebarEntry: Sendable, Hashable, Identifiable {
     public var deviceStatus: DeviceStatus?
     public var pairingStatus: PairingStatus?
     public var tag: FileColorTag?
+    public var isReadOnlyVolume: Bool
 
     public init(
         id: String,
@@ -472,7 +479,8 @@ public struct SidebarEntry: Sendable, Hashable, Identifiable {
         deviceType: DeviceType? = nil,
         deviceStatus: DeviceStatus? = nil,
         pairingStatus: PairingStatus? = nil,
-        tag: FileColorTag? = nil
+        tag: FileColorTag? = nil,
+        isReadOnlyVolume: Bool = false
     ) {
         self.id = id
         self.kind = kind
@@ -485,6 +493,7 @@ public struct SidebarEntry: Sendable, Hashable, Identifiable {
         self.deviceStatus = deviceStatus
         self.pairingStatus = pairingStatus
         self.tag = tag
+        self.isReadOnlyVolume = isReadOnlyVolume
     }
 }
 
@@ -568,7 +577,16 @@ public struct QuickJumpSuggestion: Sendable, Hashable, Identifiable {
 
 // MARK: - Tasks
 
+public struct TaskItem: Sendable, Codable, Hashable {
+    public let sourcePath: String
+    public let targetPath: String?
+    public let status: String
+    public let error: String?
+}
+
 public struct FileOperationProgress: Sendable, Codable, Hashable {
+    public var currentPercent: UInt8?
+    public var items: [TaskItem]
     public var currentFile: String
     public var currentFileIndex: Int
     public var totalFiles: Int
@@ -582,8 +600,12 @@ public struct FileOperationProgress: Sendable, Codable, Hashable {
         totalFiles: Int = 0,
         bytesTransferred: UInt64 = 0,
         totalBytes: UInt64 = 0,
-        speed: Double = 0
+        speed: Double = 0,
+        currentPercent: UInt8? = nil,
+        items: [TaskItem] = []
     ) {
+        self.currentPercent = currentPercent
+        self.items = items
         self.currentFile = currentFile
         self.currentFileIndex = currentFileIndex
         self.totalFiles = totalFiles
@@ -608,6 +630,7 @@ public struct FileTaskSnapshot: Sendable, Hashable, Identifiable {
     public var targetPath: String?
     public var sourcePaths: [String]
     public var createdAt: Date
+    public var completedAt: Date?
     public var error: String?
 
     public init(
@@ -619,7 +642,8 @@ public struct FileTaskSnapshot: Sendable, Hashable, Identifiable {
         targetDeviceId: String? = nil,
         targetPath: String? = nil,
         sourcePaths: [String] = [],
-        createdAt: Date = Date(timeIntervalSince1970: 1_797_990_000),
+        createdAt: Date = Date(),
+        completedAt: Date? = nil,
         error: String? = nil
     ) {
         self.id = id
@@ -631,12 +655,13 @@ public struct FileTaskSnapshot: Sendable, Hashable, Identifiable {
         self.targetPath = targetPath
         self.sourcePaths = sourcePaths
         self.createdAt = createdAt
+        self.completedAt = completedAt
         self.error = error
     }
 
     public var etaSeconds: Double? {
         guard status == .running, progress.speed > 0 else { return nil }
-        let remaining = max(0, progress.totalBytes &- progress.bytesTransferred)
+        let remaining = progress.totalBytes - min(progress.totalBytes, progress.bytesTransferred)
         return Double(remaining) / progress.speed
     }
 }
@@ -644,16 +669,16 @@ public struct FileTaskSnapshot: Sendable, Hashable, Identifiable {
 // MARK: - Host bridge
 
 public enum BundledTool: String, Sendable, CaseIterable {
-    case adb, hdc, sevenZip, ffmpeg, ffprobe
+    case adb, hdc, sevenZip, ffmpeg, ffprobe, smbLibrary, iosLibrary, ripgrep
 }
 
-public protocol HostBridge: Sendable {
-    func keychainGet(key: String) async -> String?
-    func keychainSet(key: String, value: String) async throws
-    func keychainDelete(key: String) async throws
-    func resolveBundledTool(_ tool: BundledTool) async -> String?
-    func moveToOSTrash(localPath: String) async throws -> String
-    func isAppActive() async -> Bool
+public protocol HostBridge: AnyObject, Sendable {
+    func keychainGet(key: String) -> String?
+    func keychainSet(key: String, value: String) throws
+    func keychainDelete(key: String) throws
+    func resolveBundledTool(_ tool: BundledTool) -> String?
+    func moveToOSTrash(localPath: String) throws -> String
+    func isAppActive() -> Bool
 }
 
 // MARK: - Errors

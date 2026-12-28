@@ -1,0 +1,5 @@
+SSH_POC connected=wtb@127.0.0.1:2222 transport=russh+russh-sftp backend=openssh-sshd
+SSH_POC upload bytes=1073741824 remote_size=1073741824 elapsed_s=3.547 mib_per_s=288.7 peak_rss_mib=6.9
+SSH_POC download bytes=1073741824 elapsed_s=2.058 mib_per_s=497.6 peak_rss_mib=9.8
+SSH_POC cancel_upload err=Cancelled elapsed_ms=221.3 cancel_to_return_ms=25.23
+SSH_POC cancel_download err=Cancelled bytes_before_cancel=67891200 elapsed_ms=123.4 cancel_to_return_ms=0.01

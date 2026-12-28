@@ -6,7 +6,19 @@ struct QuickJumpCommand {
     let id: String
     let title: String
     let symbol: String
+    var keywords: [String] = []
     let perform: @MainActor () -> Void
+
+    static func ranked(_ commands: [Self], query: String) -> [Self] {
+        var seen = Set<String>()
+        let unique = commands.filter { seen.insert($0.id).inserted }
+        guard !query.isEmpty else { return unique }
+        return unique.compactMap { item -> (QuickJumpCommand, Int)? in
+            let candidates = [item.title] + item.keywords + [item.id]
+            guard let score = candidates.compactMap({ PaletteMatch.score(query, in: $0) }).max() else { return nil }
+            return (item, score)
+        }.sorted { $0.1 > $1.1 }.map { $0.0 }
+    }
 }
 
 private struct QuickJumpRow: Identifiable {
@@ -163,7 +175,7 @@ private final class QuickJumpPanel: NSPanel {
 }
 
 @MainActor
-private final class QuickJumpContentController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate, NSWindowDelegate {
+final class QuickJumpContentController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate, NSWindowDelegate {
     let core: FilemanCoreClient
     var commands: [QuickJumpCommand] = []
     var onNavigate: ((QuickJumpSuggestion) -> Void)?
@@ -171,7 +183,7 @@ private final class QuickJumpContentController: NSViewController, NSTableViewDat
 
     private let glassView = NSGlassEffectView()
     private let contentView = NSView()
-    private let searchField = NSSearchField()
+    let searchField = NSSearchField()
     private let separator = NSBox()
     private let scrollView = NSScrollView()
     private let tableView = QuickJumpListTableView()
@@ -346,19 +358,23 @@ private final class QuickJumpContentController: NSViewController, NSTableViewDat
         onCancel?()
     }
 
-    private func refreshResults(query: String) {
+    var selectedID: String? {
+        let index = tableView.selectedRow
+        return rows.indices.contains(index) ? rows[index].id : nil
+    }
+
+    func refreshResults(query: String) {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let matchedCommands: [QuickJumpCommand]
-        if trimmed.isEmpty {
-            matchedCommands = commands
-        } else {
-            matchedCommands = commands.filter { $0.title.localizedCaseInsensitiveContains(trimmed) }
-        }
+        let matchedCommands = QuickJumpCommand.ranked(commands, query: trimmed)
         searchTask?.cancel()
+        // A fast Return must never run a stale command from the previous query.
+        suggestions = []
+        rebuildRows(commands: matchedCommands)
         let generationQuery = trimmed
         searchTask = Task { @MainActor [weak self, core] in
             let fetched = await core.quickJumpSuggestions(query: generationQuery)
             guard !Task.isCancelled, let self else { return }
+            guard !fetched.isEmpty else { return }
             self.suggestions = fetched
             self.rebuildRows(commands: matchedCommands)
         }

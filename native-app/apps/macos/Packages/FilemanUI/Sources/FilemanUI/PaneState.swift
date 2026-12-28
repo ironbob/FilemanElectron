@@ -1,12 +1,13 @@
 import FilemanCoreFFI
 import Foundation
+import AppKit
 
-enum PaneSide: Sendable {
+enum PaneSide: String, Codable, Sendable {
     case left, right
 }
 
-enum PaneViewMode: String, Sendable {
-    case list, grid
+enum PaneViewMode: String, Codable, Sendable {
+    case list, grid, columns
 }
 
 struct NavigationLocation: Sendable, Hashable {
@@ -27,23 +28,37 @@ enum PaneLoadError: Equatable {
 /// keeps view state such as selection, history stacks and view mode.
 @MainActor
 final class PaneState {
+    var packagePreviews = [String: PackagePreview]()
     let side: PaneSide
     var deviceId: String
     var path: String
     var title: String
     var segments: [PathSegment] = []
-    var entries: [FileEntry] = []
+    private(set) var entries: DirectoryRows = []
     var totalCount: Int = 0
     var sort = SortSpec()
     var query = ""
     var viewMode: PaneViewMode = .list
-    var selectedPaths: Set<String> = []
-    var primarySelectedPath: String?
+    var iconPoints: CGFloat = 64
+    var previewWidth: CGFloat = 360
+    var inlinePreview = false
+    private(set) var selectedRows = IndexSet()
+    private(set) var primaryRow: Int?
+    private(set) var firstSelectedRow: Int?
+    private var pendingSelection: [String]?
     var backStack: [NavigationLocation] = []
     var forwardStack: [NavigationLocation] = []
     var isLoading = false
     var loadError: PaneLoadError?
     var loadGeneration = 0
+    var git: RepositoryStatus?
+    var gitTask: Task<Void, Never>?
+
+    func displayEntry(_ index: Int) -> FileEntry {
+        var entry = entries[index]
+        if let git { entry.gitStatus = git.entries[entry.name] }
+        return entry
+    }
     var deviceName: String = ""
     var deviceType: DeviceType = .local
     var capabilities: DeviceCapabilities = .local
@@ -61,6 +76,7 @@ final class PaneState {
         self.sidebarID = sidebarID
     }
 
+    var isArchive: Bool { segments.contains(where: \.isArchiveRoot) }
     var canGoBack: Bool { !backStack.isEmpty }
     var canGoForward: Bool { !forwardStack.isEmpty }
 
@@ -68,14 +84,46 @@ final class PaneState {
         NavigationLocation(deviceId: deviceId, path: path, title: title, sidebarID: sidebarID)
     }
 
+    // Keep AppKit's range-based selection while the snapshot is stable.
+    // Resolve paths only when an operation or a directory refresh needs them.
+    var selectedPaths: [String] {
+        selectedRows.map { entries.path(at: $0) }
+    }
+
+    func select(rows: IndexSet, primary: Int? = nil) {
+        pendingSelection = nil
+        selectedRows = rows.intersection(IndexSet(integersIn: entries.indices))
+        if selectedRows.count > 2 { firstSelectedRow = nil }
+        else if firstSelectedRow.map(selectedRows.contains) != true { firstSelectedRow = selectedRows.first }
+        primaryRow = primary.flatMap { selectedRows.contains($0) ? $0 : nil } ?? selectedRows.first
+    }
+
+    func selectAfterRefresh(_ paths: [String]) {
+        pendingSelection = paths
+    }
+
+    func replaceEntries(_ rows: DirectoryRows, reset: Bool = false) {
+        guard !reset, !rows.isEmpty, pendingSelection != nil || !selectedRows.isEmpty else {
+            entries = rows
+            select(rows: [])
+            return
+        }
+        let firstPath = firstSelectedRow.map { entries.path(at: $0) }
+        let paths = pendingSelection ?? selectedPaths
+        let primaryPath = pendingSelection?.first ?? primaryRow.map { entries.path(at: $0) }
+        entries = rows
+        let indexes = rows.indexes(matching: Set(paths))
+        let primary = primaryPath.flatMap { path in indexes.first { rows.path(at: $0) == path } }
+        firstSelectedRow = firstPath.flatMap { path in indexes.first { rows.path(at: $0) == path } }
+        select(rows: indexes, primary: primary)
+    }
+
     var selectedEntries: [FileEntry] {
-        guard !selectedPaths.isEmpty else { return [] }
-        return entries.filter { selectedPaths.contains($0.path) }
+        selectedRows.map { entries[$0] }
     }
 
     var primarySelection: FileEntry? {
-        guard let primarySelectedPath else { return nil }
-        return entries.first { $0.path == primarySelectedPath } ?? selectedEntries.first
+        primaryRow.map { entries[$0] }
     }
 
     func displayTitle() -> String {
@@ -86,12 +134,24 @@ final class PaneState {
 }
 
 @MainActor
+protocol WorkspaceTool: AnyObject {
+    var title: String { get }
+    var root: ToolFile { get }
+    func controller(in workspace: WorkspaceViewController) -> NSViewController
+    func close()
+}
+
+@MainActor
 final class TabSession {
+    var tool: (any WorkspaceTool)?
     let id = UUID()
     let left: PaneState
     let right: PaneState
     var activeSide: PaneSide = .left
     var rightPaneVisible = true
+    var stacked = false
+    var pinned = false
+    var alias: String?
 
     init(left: PaneState, right: PaneState) {
         self.left = left
@@ -103,6 +163,6 @@ final class TabSession {
     }
 
     var title: String {
-        activeState.displayTitle()
+        alias ?? tool?.title ?? activeState.displayTitle()
     }
 }
