@@ -4,11 +4,16 @@ import FilemanUI
 let application = NSApplication.shared
 // Verification must never fall through into a normal launch, even when
 // language or appearance flags accompany the verification switch.
-if CommandLine.arguments.dropFirst().contains("--verify-local") {
+let verifyThemes = CommandLine.arguments.dropFirst().contains("--verify-themes")
+if verifyThemes || CommandLine.arguments.dropFirst().contains("--verify-local") {
     application.setActivationPolicy(.prohibited)
     Task { @MainActor in
         do {
-            try await LiveWorkspaceVerification.run()
+            if verifyThemes {
+                try await LiveWorkspaceVerification.verifyThemes()
+            } else {
+                try await LiveWorkspaceVerification.run()
+            }
             exit(0)
         } catch {
             print("FILEMAN_LOCAL_FAIL \(error)")

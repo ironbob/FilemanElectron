@@ -3,7 +3,7 @@ import SwiftUI
 import FilemanHost
 
 private struct SettingsView: View {
-    @AppStorage(AppearanceManager.defaultsKey) private var appearanceRaw = AppearanceMode.system.rawValue
+    @ObservedObject private var appearance = AppearanceManager.shared
     @AppStorage(LanguageStore.defaultsKey) private var languageRaw = AppLanguage.zhHans.rawValue
     @AppStorage(SettingsKeys.restoreTabs) private var restoreTabs = false
     @State private var cacheBytes: UInt64 = 0
@@ -14,15 +14,46 @@ private struct SettingsView: View {
     @AppStorage(SettingsKeys.alwaysShowTabBar) private var alwaysShowTabBar = false
     @ObservedObject private var languageStore = LanguageStore.shared
 
+    private func themeChoice(_ mode: AppearanceMode) -> some View {
+        let theme = FilemanTheme(mode)
+        let selected = appearance.theme.mode == mode
+        let shape = RoundedRectangle(cornerRadius: theme.radius)
+        return Button {
+            appearance.apply(mode)
+        } label: {
+            VStack(spacing: 2) {
+                if let image = ThemeAssets.shared.sample(mode) {
+                    Image(nsImage: image).resizable().scaledToFit().frame(width: 34, height: 34)
+                        .accessibilityHidden(true)
+                }
+                Text(L10n.t(mode.titleKey)).font(.caption).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(Color(nsColor: theme.ink))
+            .frame(maxWidth: .infinity, minHeight: 62)
+            .background(Color(nsColor: theme.chrome), in: shape)
+            .overlay { shape.stroke(Color(nsColor: selected ? theme.accent : .separatorColor), lineWidth: selected ? 2 : 1) }
+            .overlay(alignment: .topTrailing) {
+                if selected {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(nsColor: theme.accent))
+                        .padding(5).accessibilityHidden(true)
+                }
+            }
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
     var body: some View {
         Form {
             Section {
-                Picker(L10n.t("settings.appearance"), selection: $appearanceRaw) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
                     ForEach(AppearanceMode.allCases) { mode in
-                        Text(L10n.t(mode.titleKey)).tag(mode.rawValue)
+                        themeChoice(mode)
                     }
                 }
-                .pickerStyle(.segmented)
+            } header: {
+                Text(L10n.t("settings.appearance"))
             } footer: {
                 Text(L10n.t("native.settings.accentHint"))
                     .font(.caption)
@@ -88,6 +119,8 @@ private struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+        .themePanel()
         .frame(width: 480, height: 604)
         .onAppear { cacheBytes = ThumbnailCache.used }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
@@ -98,10 +131,6 @@ private struct SettingsView: View {
         }
         .onChange(of: showPermissions) { _, _ in
             NotificationCenter.default.post(name: .filemanPermissionsChanged, object: nil)
-        }
-        .onChange(of: appearanceRaw) { _, newValue in
-            guard let mode = AppearanceMode(rawValue: newValue) else { return }
-            AppearanceManager.shared.apply(mode)
         }
         .onChange(of: languageRaw) { _, newValue in
             guard let language = AppLanguage(rawValue: newValue) else { return }

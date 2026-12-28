@@ -4,6 +4,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ComparisonView: View {
+    @ObservedObject private var appearance = AppearanceManager.shared
     @Bindable var model: ComparisonModel
     @State private var editingFilters = false
     @State private var dropLeft = false
@@ -37,7 +38,7 @@ struct ComparisonView: View {
                 directory
             }
         }.frame(maxWidth:.infinity,maxHeight:.infinity)
-            .background(Color(nsColor:.textBackgroundColor))
+            .themePanel()
     }
 
     @ViewBuilder private func source(_ first: Bool) -> some View {
@@ -61,7 +62,7 @@ struct ComparisonView: View {
             }
         }.help(path + "\n" + cmp("oneDrop")).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)
             .contentShape(Rectangle())
-            .background(RoundedRectangle(cornerRadius: 6).fill(Color.accentColor.opacity((first ? dropLeft : dropRight) ? 0.15 : 0)))
+            .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: appearance.theme.accent).opacity((first ? dropLeft : dropRight) ? 0.15 : 0)))
             .onDrop(of: [UTType.fileURL], isTargeted: first ? $dropLeft : $dropRight) { providers in
                 model.receive(providers, onLeft: first)
             }

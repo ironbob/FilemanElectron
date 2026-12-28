@@ -8,7 +8,7 @@ import QuartzCore
 private final class LogBackgroundView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        NSColor.textBackgroundColor.setFill()
+        FilemanTheme.current.surface.setFill()
         bounds.fill()
     }
 }
@@ -88,7 +88,9 @@ final class LogViewerViewController: NSViewController, OverlayLifecycle {
 
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         scrollView.drawsBackground = true
-        scrollView.backgroundColor = .textBackgroundColor
+        scrollView.backgroundColor = FilemanTheme.current.surface
+        NotificationCenter.default.addObserver(self, selector: #selector(refreshTheme),
+                                               name: .filemanAppearanceDidChange, object: nil)
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = true
         scrollView.autohidesScrollers = true
@@ -440,10 +442,17 @@ final class LogViewerViewController: NSViewController, OverlayLifecycle {
         onClose?()
     }
 
+    @objc private func refreshTheme() {
+        let theme = FilemanTheme.current
+        scrollView.backgroundColor = theme.surface
+        wrapButton.contentTintColor = wrapButton.state == .on ? theme.accent : theme.secondary
+        view.needsDisplay = true
+    }
+
     @objc private func toggleWrap() {
         textView.wrapLines.toggle()
         textView.updateFrameIfNeeded()
-        wrapButton.contentTintColor = wrapButton.state == .on ? .controlAccentColor : .secondaryLabelColor
+        refreshTheme()
         wrapButton.setAccessibilityValue(wrapButton.state == .on ? L10n.t("common.on") : L10n.t("common.off"))
         scrollView.reflectScrolledClipView(scrollView.contentView)
     }

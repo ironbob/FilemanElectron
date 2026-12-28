@@ -28,7 +28,7 @@ body {
 }
 #language { max-width: 128px; }
 #language, #tools button:hover { background-color: color-mix(in srgb, currentColor 9%, transparent); }
-#tools button[aria-pressed=true] { color: AccentColor; background: color-mix(in srgb, AccentColor 14%, transparent); }
+#tools button[aria-pressed=true] { color: var(--accent, AccentColor); background: color-mix(in srgb, var(--accent, AccentColor) 14%, transparent); }
 #tools button:disabled { opacity: 0.45; }
 .space { flex: 1; }
 main { position: relative; flex: 1; min-height: 0; }

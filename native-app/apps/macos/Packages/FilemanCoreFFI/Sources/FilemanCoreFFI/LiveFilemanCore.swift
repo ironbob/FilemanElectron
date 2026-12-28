@@ -269,7 +269,7 @@ public final class LiveFilemanCore: FilemanCoreClient {
             suggestions.append(.init(id: "recent." + id + path, kind: .recent, title: (path as NSString).lastPathComponent,
                                      subtitle: device.name + " · " + path, deviceId: id, path: path))
         }
-        favorites.withLock { $0 = suggestions }
+        favorites.withLock { [suggestions] in $0 = suggestions }
         let left = initialDirectory ?? home
         let right = initialDirectory ?? shortcuts.first(where: { $0.0 == "downloads" && fm.fileExists(atPath: $0.1.path) })?.1 ?? home
         let remote = devices.filter { $0.deviceType != .local }.map { device in

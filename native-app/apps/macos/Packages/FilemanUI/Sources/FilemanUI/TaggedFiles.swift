@@ -102,6 +102,7 @@ private struct TagResults: View {
         }
         .padding()
         .onAppear { model.reload() }
+        .themePanel()
         .onReceive(NotificationCenter.default.publisher(for: .filemanMetadataChanged)) { _ in model.reload() }
     }
 }

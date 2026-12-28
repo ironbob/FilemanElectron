@@ -22,7 +22,34 @@ monaco.languages.setMonarchTokensProvider('json', {
 const element = id => document.getElementById(id)
 const send = value => window.webkit.messageHandlers.filemanEditor.postMessage(value)
 const scheme = matchMedia('(prefers-color-scheme: dark)')
-const setTheme = () => monaco.editor.setTheme(scheme.matches ? 'vs-dark' : 'vs')
+let customTheme = false
+const setTheme = () => monaco.editor.setTheme(customTheme ? 'fileman' : (scheme.matches ? 'vs-dark' : 'vs'))
+
+function setPalette({ base, background, chrome, ink, accent }) {
+  customTheme = Boolean(base)
+  const style = document.body.style
+  style.backgroundColor = chrome ?? ''
+  style.color = ink ?? ''
+  if (customTheme) {
+    style.setProperty('--accent', accent)
+    monaco.editor.defineTheme('fileman', {
+      base, inherit: true, rules: [],
+      colors: {
+        'editor.background': background,
+        'editor.foreground': ink,
+        'editorGutter.background': chrome,
+        'editor.selectionBackground': accent + '44',
+        'editor.lineHighlightBackground': accent + '0d',
+        'editorCursor.foreground': accent,
+        'focusBorder': accent
+      }
+    })
+  } else {
+    style.removeProperty('--accent')
+  }
+  setTheme()
+}
+
 const actions = { find: 'actions.find', replace: 'editor.action.startFindReplaceAction', goto: 'editor.action.gotoLine' }
 const toggles = { wrap: true, numbers: true, minimap: false }
 let fontSize = 13
@@ -189,7 +216,7 @@ function dispose() {
 }
 
 window.fileman = {
-  openDocument, command, dispose, unlock: () => lock(false),
+  openDocument, setPalette, command, dispose, unlock: () => lock(false),
   snapshot() {
     lock(true)
     return model.getValue(monaco.editor.EndOfLinePreference.LF)

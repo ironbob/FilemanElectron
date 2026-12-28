@@ -42,7 +42,7 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
     var onSidebarRefresh: (([SidebarSectionModel]) -> Void)?
     var bootstrap: WorkspaceBootstrap
     private let iconProvider: SystemIconProvider
-    lazy var mobileThumbnails = MobileThumbnails(core: core)
+    lazy var mediaThumbnails = MediaThumbnails(core: core)
     let launchConfig: LaunchConfiguration
 
     private(set) var tabs: [TabSession] = []
@@ -229,7 +229,7 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
     // MARK: - View lifecycle
 
     override func loadView() {
-        let root = NSView()
+        let root = ThemeSurface(.workspace)
         root.wantsLayer = true
         view = root
 
@@ -254,6 +254,8 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
         tabStrip.onCloseOthers = { [weak self] id in self?.closeOtherTabs(keeping: id) }
         tabStrip.onCloseRight = { [weak self] id in self?.closeTabsRight(of: id) }
         root.addSubview(tabStrip)
+        let tabTop = tabStrip.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor)
+        root.inset = tabTop
         let height = tabStrip.heightAnchor.constraint(equalToConstant: 0)
         tabStripHeightConstraint = height
 
@@ -263,7 +265,7 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
         NSLayoutConstraint.activate([
             tabStrip.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             tabStrip.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            tabStrip.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor),
+            tabTop,
             height,
 
             contentContainer.leadingAnchor.constraint(equalTo: root.leadingAnchor),

@@ -80,7 +80,7 @@ final class HexPreview: NSView, NSTextFieldDelegate {
     required init?(coder: NSCoder) { nil }
 
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.windowBackgroundColor.setFill()
+        FilemanTheme.current.chrome.setFill()
         dirtyRect.fill()
         NSColor.separatorColor.setFill()
         NSRect(x: 0, y: 39, width: bounds.width, height: 1).fill()
@@ -317,7 +317,7 @@ final class HexGrid: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.textBackgroundColor.setFill()
+        FilemanTheme.current.surface.setFill()
         dirtyRect.fill()
         func text(_ s: String, _ x: CGFloat, _ y: CGFloat, _ color: NSColor = .textColor) {
             (s as NSString).draw(at: .init(x: x, y: y + 2), withAttributes: [.font: font, .foregroundColor: color])
@@ -335,7 +335,7 @@ final class HexGrid: NSView {
             }
             if let selectedByte, selectedByte / 16 == line {
                 let col = CGFloat(selectedByte % 16)
-                NSColor.controlAccentColor.withAlphaComponent(0.3).setFill()
+                FilemanTheme.current.accent.withAlphaComponent(0.3).setFill()
                 NSRect(x: bytesX + unit * (3 * col + (col >= 8 ? 1 : 0)), y: y, width: unit * 2, height: Self.lineHeight).fill()
                 NSRect(x: asciiX + unit * col, y: y, width: unit, height: Self.lineHeight).fill()
             }

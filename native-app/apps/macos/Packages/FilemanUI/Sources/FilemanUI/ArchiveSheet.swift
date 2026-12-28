@@ -69,6 +69,7 @@ private struct ArchiveSheet: View {
             }.padding(14)
         }
         .frame(width: 445, height: 364)
+        .themePanel()
         .onAppear { editingName = true }
     }
 }

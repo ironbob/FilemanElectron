@@ -85,6 +85,7 @@ struct ByteDraft: Sendable {
 }
 
 struct ByteEditor: View {
+    @ObservedObject private var appearance = AppearanceManager.shared
     let file: ToolFile
     let initial: Int
     let done: (Int?, URL?) -> Void
@@ -143,13 +144,13 @@ struct ByteEditor: View {
                             let pos = base + index
                             Text(pos < bytes.count ? HexGrid.hex[Int(bytes[pos])] : "  ")
                                 .frame(width: 23)
-                                .background(cursor == pos ? Color.accentColor.opacity(0.35) : Color.clear)
+                                .background(cursor == pos ? Color(nsColor: appearance.theme.accent).opacity(0.35) : Color.clear)
                                 .contentShape(Rectangle())
                                 .onTapGesture { if pos <= bytes.count { offset = String(pos, radix: 16) } }
                         }
                     }
                 }
-            }.font(.system(.body, design:.monospaced)).padding(10).background(.background)
+            }.font(.system(.body, design:.monospaced)).padding(10).background(Color(nsColor: appearance.theme.surface))
             if !message.isEmpty { Text(message).foregroundStyle(.red).lineLimit(3).help(message) }
             HStack {
                 Text(Format.bytes(UInt64(bytes.count)))
@@ -159,7 +160,7 @@ struct ByteEditor: View {
                 }.keyboardShortcut(.cancelAction)
                 Button(L10n.t("native.hex.save")) { confirming = true }.disabled(draft == nil || bytes == draft?.original)
             }
-        }.padding(16).frame(width: 570).disabled(busy)
+        }.padding(16).frame(width: 570).disabled(busy).themePanel()
         .interactiveDismissDisabled()
         .confirmationDialog(L10n.t("native.hex.confirm"), isPresented: $confirming, titleVisibility: .visible) {
             Button(L10n.t("native.hex.save")) { save() }

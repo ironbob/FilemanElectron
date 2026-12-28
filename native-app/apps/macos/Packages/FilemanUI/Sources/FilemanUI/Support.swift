@@ -117,29 +117,29 @@ public final class LanguageStore: ObservableObject {
 // MARK: - Appearance
 
 public enum AppearanceMode: String, CaseIterable, Sendable, Identifiable {
-    case system, light, dark
+    case system, light, dark, magic, mech, fox
 
     public var id: String { rawValue }
 
     public var titleKey: String {
         switch self {
         case .system: "settings.themeSystem"
-        case .light: "settings.themeLight"
-        case .dark: "settings.themeDark"
+        default: "native.theme.\(rawValue)"
         }
     }
 
     public var nsAppearance: NSAppearance? {
         switch self {
         case .system: nil
-        case .light: NSAppearance(named: .aqua)
-        case .dark: NSAppearance(named: .darkAqua)
+        case .light, .magic, .fox: NSAppearance(named: .aqua)
+        case .dark, .mech: NSAppearance(named: .darkAqua)
         }
     }
 }
 
 @MainActor
-public final class AppearanceManager {
+public final class AppearanceManager: ObservableObject {
+    @Published private(set) var theme = FilemanTheme(.system)
     public static let shared = AppearanceManager()
     public static let defaultsKey = "fileman.appearance"
 
@@ -151,14 +151,23 @@ public final class AppearanceManager {
 
     public func apply(_ mode: AppearanceMode, notify: Bool = true) {
         UserDefaults.standard.set(mode.rawValue, forKey: Self.defaultsKey)
+        install(mode, notify: notify)
+    }
+
+    func install(_ mode: AppearanceMode, notify: Bool) {
+        let changed = theme.mode != mode
+        if changed {
+            ThemeAssets.shared.reset()
+            theme = FilemanTheme(mode)
+        }
         NSApp.appearance = mode.nsAppearance
-        if notify {
+        if notify && changed {
             NotificationCenter.default.post(name: .filemanAppearanceDidChange, object: nil)
         }
     }
 
     public func applyCurrent() {
-        NSApp.appearance = current.nsAppearance
+        install(current, notify: true)
     }
 }
 

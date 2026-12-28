@@ -58,7 +58,7 @@ struct DuplicateView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .themePanel()
     }
 
     private func progressTitle(_ value: DuplicateProgress) -> String {
@@ -114,6 +114,7 @@ struct DuplicateView: View {
 }
 
 private struct DuplicateTable: NSViewRepresentable {
+    @ObservedObject private var appearance = AppearanceManager.shared
     let model: DuplicateModel
     let report: DuplicateScan
     let collapsed: Set<String>
@@ -145,6 +146,7 @@ private struct DuplicateTable: NSViewRepresentable {
 
     func updateNSView(_ view: NSScrollView, context: Context) {
         guard let table = view.documentView as? NSTableView else { return }
+        appearance.theme.styleTable(table)
         context.coordinator.bind(table, report: report, collapsed: collapsed)
         context.coordinator.syncChecks(table, revision: revision, cleaning: cleaning)
     }
@@ -176,6 +178,10 @@ private struct DuplicateTable: NSViewRepresentable {
 
         func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
         func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { false }
+        func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+            ThemeRowView()
+        }
+
         func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
             guard rows.indices.contains(row) else { return nil }
             let value = rows[row]

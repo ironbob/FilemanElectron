@@ -161,6 +161,13 @@ public actor MockFilemanCore: DemoCoreClient {
         }
         try validateAvailability(device)
         let ext = (path as NSString).pathExtension.lowercased()
+        if ["png", "heic", "jpg", "jpeg"].contains(ext) {
+            let sample = ext == "png" ? "Poster" : "Travel"
+            guard let url = Bundle.module.url(forResource: sample, withExtension: "png", subdirectory: "Samples")
+            else { throw CoreError.notFound(path: path) }
+            let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+            return PreviewFileHandle(localPath: url, isTempCache: false, size: UInt64(size))
+        }
         let mediaExtensions: Set<String> = ["mkv", "mp4", "mov", "webm", "flv", "m4v"]
         guard mediaExtensions.contains(ext) else {
             throw CoreError.unsupportedCapability("mock preview: \(ext)")

@@ -128,7 +128,7 @@ struct ComparisonTextView: View {
                             let scale = size.height / CGFloat(max(1,viewer.projection.rows.count))
                             for (i,start) in viewer.projection.starts.enumerated() {
                                 ctx.fill(Path(CGRect(x:1,y:CGFloat(start)*scale,width:size.width-2,height:max(3,scale))),
-                                         with: .color(i == viewer.current ? .accentColor : .orange))
+                                         with: .color(i == viewer.current ? Color(nsColor: FilemanTheme.current.accent) : .orange))
                             }
                         }.contentShape(Rectangle()).onTapGesture { point in
                             let line = Int(point.y / max(1,rail.size.height) * CGFloat(viewer.projection.rows.count))

@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 
 struct PictureRail: View {
+    @ObservedObject private var appearance = AppearanceManager.shared
     @Bindable var model: PictureModel
 
     private func binding<Value>(_ property: WritableKeyPath<PictureInk, Value>) -> Binding<Value> {
@@ -33,7 +34,7 @@ struct PictureRail: View {
                                 Image(systemName: tool.icon).font(.system(size: 15))
                                 Text(pic(tool.rawValue)).font(.caption2).lineLimit(1).minimumScaleFactor(0.80)
                             }.frame(maxWidth: .infinity, minHeight: 42)
-                                .background(model.tool == tool ? Color.accentColor.opacity(0.18) : Color.clear,
+                                .background(model.tool == tool ? Color(nsColor: appearance.theme.accent).opacity(0.18) : Color.clear,
                                             in: RoundedRectangle(cornerRadius: 8))
                         }.buttonStyle(.plain).help(pic(tool.rawValue))
                     }
@@ -46,7 +47,7 @@ struct PictureRail: View {
                         Button { binding(\.rgb).wrappedValue = rgb } label: {
                             Circle().fill(color).frame(width: 19, height: 19)
                                 .overlay(Circle().stroke(.secondary.opacity(0.4)))
-                                .overlay(Circle().stroke(model.ink.rgb == rgb ? Color.accentColor : .clear, lineWidth: 2).padding(-3))
+                                .overlay(Circle().stroke(model.ink.rgb == rgb ? Color(nsColor: appearance.theme.accent) : .clear, lineWidth: 2).padding(-3))
                         }.buttonStyle(.plain).padding(2).accessibilityLabel(String(format: "#%06X", rgb))
                     }
                 }

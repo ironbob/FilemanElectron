@@ -47,7 +47,7 @@ struct LogSchemeEditor: View {
                     .disabled(validated != model.draft || !issues.isEmpty || model.draft.rules.isEmpty ||
                               model.draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-        }.padding(20).frame(width: 720).background(Color(nsColor: .windowBackgroundColor))
+        }.padding(20).frame(width: 720).themePanel()
         .task(id: model.draft) {
             do {
                 let draft = model.draft

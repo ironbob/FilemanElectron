@@ -70,12 +70,22 @@ final class DirectoryColumn: NSObject, NSTableViewDataSource, NSTableViewDelegat
     let scroll = NSScrollView()
     let table = NSTableView()
     private let icons: SystemIconProvider
+    private weak var source: PaneState?
+    private weak var thumbnails: MediaThumbnails?
     private let column = NSTableColumn(identifier: .init("directory"))
     private var task: Task<Void, Never>?
     private var git: RepositoryStatus?
     private var entries: DirectoryRows = []
     private(set) var path: String?
     var enter: ((String, FileEntry?) -> Void)?
+
+    func tableView(_ tableView: NSTableView, didRemove rowView: NSTableRowView, forRow row: Int) {
+        (rowView.view(atColumn: 0) as? FileRowCellView)?.cancelIconLoad()
+    }
+
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        ThemeRowView()
+    }
 
     init(icons: SystemIconProvider) {
         self.icons = icons
@@ -105,6 +115,8 @@ final class DirectoryColumn: NSObject, NSTableViewDataSource, NSTableViewDelegat
         guard self.path != path || (refresh && path != nil) else { return }
         task?.cancel()
         self.path = path
+        source = state
+        thumbnails = delegate?.mediaThumbnails
         entries = []
         git = nil
         table.deselectAll(nil)
@@ -156,7 +168,8 @@ final class DirectoryColumn: NSObject, NSTableViewDataSource, NSTableViewDelegat
         let id = NSUserInterfaceItemIdentifier("neighbor")
         let cell = table.makeView(withIdentifier: id, owner: self) as? FileRowCellView
             ?? FileRowCellView(mode: .name, identifier: id)
-        cell.configureName(entry: entry, provider: icons, thumbnail: nil)
+        let request = source.flatMap { thumbnails?.request(entry, in: $0) }
+        cell.configureName(entry: entry, provider: icons, thumbnail: request)
         return cell
     }
 

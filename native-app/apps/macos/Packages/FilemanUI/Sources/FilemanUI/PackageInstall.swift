@@ -43,6 +43,7 @@ enum InstallIssue {
 }
 
 struct InstallSheet: View {
+    @ObservedObject private var appearance = AppearanceManager.shared
     let entries: [FileEntry]
     let fixed: String?
     let names: [String: String]
@@ -100,7 +101,7 @@ struct InstallSheet: View {
                         Button { selected = target.id } label: {
                             HStack {
                                 Image(systemName: target.id == selected ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(target.id == selected ? Color.accentColor : Color.secondary)
+                                    .foregroundStyle(target.id == selected ? Color(nsColor: appearance.theme.accent) : Color.secondary)
                                 Text(names[target.id] ?? target.name).lineLimit(1)
                                 if let name = names[target.id], name != target.name {
                                     Text(target.name).foregroundStyle(.secondary)
@@ -142,7 +143,7 @@ struct InstallSheet: View {
                     }
                 }.keyboardShortcut(.defaultAction).disabled(selectable == nil || refreshing)
             }.padding(14)
-        }.frame(width: 505, height: 427).background(.regularMaterial)
+        }.frame(width: 505, height: 427).themePanel()
         .task {
             guard fixed == nil, !harmony else { return }
             for entry in entries {

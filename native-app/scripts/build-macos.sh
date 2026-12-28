@@ -92,6 +92,7 @@ if [[ "$configuration" == Release ]]; then
   done
 fi
 if [[ "$configuration" == Release || "${1:-}" == --test ]]; then
+  "$app/Contents/MacOS/Fileman" --verify-themes
   "$app/Contents/MacOS/Fileman" --verify-local
 fi
 printf 'Built %s\n' "$app"

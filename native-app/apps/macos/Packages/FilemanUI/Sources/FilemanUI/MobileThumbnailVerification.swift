@@ -38,7 +38,7 @@ extension LiveWorkspaceVerification {
         }
         let first = a.imageView?.image
         let second = b.imageView?.image
-        let provider = workspace.mobileThumbnails
+        let provider = workspace.mediaThumbnails
         guard let invalid = provider.request(state.entries[broken], in: state),
               await invalid() == nil, c.imageView?.image != nil else { throw Failure("Thumbnail fallback") }
         // Remove the sources. Only unchanged keys may reuse the rendered images.

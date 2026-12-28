@@ -17,11 +17,15 @@ func logTint(_ key: String) -> NSColor {
 }
 
 struct LogTable: NSViewRepresentable {
+    @ObservedObject private var appearance = AppearanceManager.shared
     let model: LogModel
     let result: LogAnalysis
     let revision: Int
     func makeNSView(context: Context) -> LogGrid { LogGrid(model: model) }
-    func updateNSView(_ view: LogGrid, context: Context) { view.update(result, revision: revision) }
+    func updateNSView(_ view: LogGrid, context: Context) {
+        if let table = view.documentView as? NSTableView { appearance.theme.styleTable(table, striped: true) }
+        view.update(result, revision: revision)
+    }
     static func dismantleNSView(_ view: LogGrid, coordinator: ()) { view.stop() }
 }
 
@@ -89,6 +93,10 @@ final class LogGrid: NSScrollView, NSTableViewDataSource, NSTableViewDelegate {
         }
         table.reloadData()
         if reset && value.count > 0 { table.scrollRowToVisible(0) }
+    }
+
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        ThemeRowView()
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { document?.count ?? 0 }

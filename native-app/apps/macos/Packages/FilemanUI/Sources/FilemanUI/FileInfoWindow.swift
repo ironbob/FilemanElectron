@@ -18,6 +18,7 @@ private final class InfoStack: NSStackView {
 final class FileInfoWindow: NSWindowController, NSWindowDelegate {
     var onClose: (() -> Void)?
     private var inspection: Task<Void, Never>?
+    private var thumbnailTask: Task<Void, Never>?
     private(set) var packageLoaded = false
     private(set) var package: PackageMetadata?
 
@@ -93,7 +94,8 @@ final class FileInfoWindow: NSWindowController, NSWindowDelegate {
         SystemPasteboardService.shared.copyString(rows.joined(separator: "\n"))
     }
 
-    init(entry: FileEntry, device: String = "local", core: LiveFilemanCore? = nil) {
+    init(entry: FileEntry, device: String = "local", core: LiveFilemanCore? = nil,
+         thumbnail: MediaThumbnails.Request? = nil) {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 410, height: 300),
                               styleMask: [.titled, .closable, .miniaturizable],
                               backing: .buffered, defer: false)
@@ -110,6 +112,13 @@ final class FileInfoWindow: NSWindowController, NSWindowDelegate {
         stack.edgeInsets = NSEdgeInsets(top: 18, left: 20, bottom: 20, right: 20)
         let icon = NSImageView(image: local ? NSWorkspace.shared.icon(forFile: entry.path) :
             NSWorkspace.shared.icon(for: entry.kind == .dir ? .folder : .data))
+        icon.identifier = .init("infoThumbnail")
+        if let thumbnail {
+            thumbnailTask = Task { [weak icon] in
+                guard let frame = await thumbnail(), !Task.isCancelled else { return }
+                icon?.image = frame
+            }
+        }
         icon.imageScaling = .scaleProportionallyUpOrDown
         icon.widthAnchor.constraint(equalToConstant: 48).isActive = true
         icon.heightAnchor.constraint(equalToConstant: 48).isActive = true
@@ -261,6 +270,7 @@ final class FileInfoWindow: NSWindowController, NSWindowDelegate {
 
     required init?(coder: NSCoder) { nil }
     func windowWillClose(_ notification: Notification) {
+        thumbnailTask?.cancel()
         inspection?.cancel()
         onClose?()
     }

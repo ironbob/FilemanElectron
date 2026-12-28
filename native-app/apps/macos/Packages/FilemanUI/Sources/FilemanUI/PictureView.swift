@@ -4,6 +4,7 @@ import FilemanCoreFFI
 import QuickLookUI
 
 struct PictureView: View {
+    @ObservedObject private var appearance = AppearanceManager.shared
     @Bindable var model: PictureModel
     @State private var fallback = false
 
@@ -11,8 +12,8 @@ struct PictureView: View {
                       action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: system).frame(width: 24, height: 24)
-                .background(selected ? Color.accentColor.opacity(0.2) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
-                .foregroundStyle(selected ? Color.accentColor : .primary)
+                .background(selected ? Color(nsColor: appearance.theme.accent).opacity(0.2) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+                .foregroundStyle(selected ? Color(nsColor: appearance.theme.accent) : .primary)
         }.buttonStyle(.borderless).help(title).accessibilityLabel(title)
     }
 
@@ -45,6 +46,7 @@ struct PictureView: View {
             Divider()
             footer
         }
+        .themePanel()
         .sheet(isPresented: $fallback) {
             VStack {
                 PictureFallback(url: model.urls[model.index])
@@ -131,7 +133,7 @@ struct PictureView: View {
             }
             if let source = model.source {
                 let size = model.candidate?.applying(model.draft.transform).size ?? model.draft.dimensions
-                if model.dirty { Text(L10n.t("preview.editToolbar.editedBadge")).foregroundStyle(Color.accentColor) }
+                if model.dirty { Text(L10n.t("preview.editToolbar.editedBadge")).foregroundStyle(Color(nsColor: appearance.theme.accent)) }
                 Spacer()
                 if !source.singleFrame { Text(pic("singleFrame")).foregroundStyle(.orange) }
                 Text("\(Int(size.width)) × \(Int(size.height)) px").monospacedDigit()

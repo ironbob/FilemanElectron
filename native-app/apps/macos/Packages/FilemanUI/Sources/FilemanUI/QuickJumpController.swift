@@ -215,7 +215,8 @@ final class QuickJumpContentController: NSViewController, NSTableViewDataSource,
         glassView.autoresizingMask = [.width, .height]
         glassView.frame = root.bounds
         glassView.style = .regular
-        glassView.cornerRadius = 18
+        glassView.cornerRadius = FilemanTheme.current.themed ? FilemanTheme.current.radius * 2 : 18
+        glassView.tintColor = FilemanTheme.current.themed ? FilemanTheme.current.accent.withAlphaComponent(0.09) : nil
         root.addSubview(glassView)
 
         contentView.translatesAutoresizingMaskIntoConstraints = true

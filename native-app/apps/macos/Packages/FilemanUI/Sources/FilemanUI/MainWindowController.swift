@@ -149,10 +149,34 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
         sidebarViewController.configure(sections: bootstrap.sections, selectedID: initialSidebarID)
 
         setupToolbar(on: window)
+        applyWindowTheme()
+        NotificationCenter.default.addObserver(self, selector: #selector(applyWindowTheme),
+                                               name: .filemanAppearanceDidChange, object: nil)
 
         if let inspectorOpen = launchConfig.inspectorOpen, !inspectorOpen {
             splitViewController.setInspectorCollapsed(true, animated: false)
         }
+    }
+
+    @objc private func applyWindowTheme() {
+        guard let window else { return }
+        let theme = FilemanTheme.current
+        window.backgroundColor = theme.chrome
+        window.titlebarAppearsTransparent = theme.themed
+        sidebarViewController.applyTheme()
+        let assets = ThemeAssets.shared
+        let icons: [(NSToolbarItemGroup?, [(ThemeSymbol, String)])] = [
+            (navGroupItem, [(.left, "chevron.left"), (.right, "chevron.right")]),
+            (viewGroupItem, [(.list, "list.bullet"), (.grid, "square.grid.2x2")])
+        ]
+        for (group, kinds) in icons {
+            for (item, pair) in zip(group?.subitems ?? [], kinds) {
+                item.image = assets.symbol(pair.0) ?? Symbol.image(pair.1, pointSize: 14)
+            }
+        }
+        sortItem?.image = assets.symbol(.sort) ?? Symbol.image("arrow.up.arrow.down", pointSize: 14)
+        dualPaneItem?.image = assets.symbol(.pane) ?? Symbol.image("rectangle.split.2x1", pointSize: 14)
+        compareItem?.image = assets.symbol(.compare) ?? Symbol.image("arrow.left.arrow.right", pointSize: 14)
     }
 
     private func setupToolbar(on window: NSWindow) {

@@ -102,6 +102,7 @@ struct AlignmentControls: View {
 }
 
 struct PhotoComparison: View {
+    @ObservedObject private var appearance = AppearanceManager.shared
     let pictures: ComparisonPictures
     var body: some View {
         Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
@@ -117,7 +118,7 @@ struct PhotoComparison: View {
                     Text(cmp("photo." + field.rawValue)).foregroundStyle(.secondary)
                     Text(a ?? "—").frame(maxWidth: .infinity, alignment: .leading)
                     Text(b ?? "—").frame(maxWidth: .infinity, alignment: .leading)
-                }.foregroundStyle(a == b ? Color.primary : Color.accentColor)
+                }.foregroundStyle(a == b ? Color.primary : Color(nsColor: appearance.theme.accent))
             }
         }.font(.caption).textSelection(.enabled).lineLimit(1).padding(.horizontal,12)
     }

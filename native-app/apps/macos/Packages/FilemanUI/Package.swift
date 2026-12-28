@@ -22,6 +22,7 @@ let package = Package(
                 .product(name: "MPVKit", package: "MPVKit"),
                 .product(name: "CodeEditTextView", package: "CodeEditTextView"),
             ],
+            resources: [.copy("Themes")],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
     ]

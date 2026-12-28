@@ -158,8 +158,8 @@ final class PictureDrawingView: NSView {
         }
         if let box = marquee ?? selectedBounds(draft), !model.hideMarks {
             let frame = box.applying(mapping).insetBy(dx: -3, dy: -3)
-            context.setStrokeColor(NSColor.controlAccentColor.cgColor)
-            context.setFillColor(NSColor.controlAccentColor.cgColor)
+            context.setStrokeColor(FilemanTheme.current.accent.cgColor)
+            context.setFillColor(FilemanTheme.current.accent.cgColor)
             context.stroke(frame, width: 1.5)
             if marquee == nil {
                 let corner = CGPoint(x: box.maxX, y: box.maxY).applying(mapping)

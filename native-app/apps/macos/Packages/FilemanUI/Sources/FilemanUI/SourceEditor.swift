@@ -155,6 +155,25 @@ private final class SourceBuffer: NSObject, WKNavigationDelegate, WKScriptMessag
          "column": L10n.t("native.source.column"), "undo": cmp("undoEdit"), "redo": cmp("redoEdit")]
     }
 
+    @ObservationIgnored private var paletteMode: AppearanceMode?
+
+    func updatePalette(_ theme: FilemanTheme) {
+        guard ready, let browser, paletteMode != theme.mode else { return }
+        paletteMode = theme.mode
+        func hex(_ color: NSColor) -> String {
+            let rgb = color.usingColorSpace(.sRGB) ?? color
+            return String(format: "#%02x%02x%02x", Int((rgb.redComponent * 255).rounded()),
+                          Int((rgb.greenComponent * 255).rounded()), Int((rgb.blueComponent * 255).rounded()))
+        }
+        let palette: [String: String] = theme.themed ? [
+            "base": theme.mode.nsAppearance?.name == .darkAqua ? "vs-dark" : "vs",
+            "background": hex(theme.surface), "chrome": hex(theme.chrome),
+            "ink": hex(theme.ink), "accent": hex(theme.accent)
+        ] : [:]
+        browser.callAsyncJavaScript("window.fileman.setPalette(palette)", arguments: ["palette": palette],
+                                    in: nil, in: .page, completionHandler: nil)
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard webView === browser, webView.url?.standardizedFileURL == page?.standardizedFileURL else { failed(); return }
         reader = Task { [weak self, weak webView, file] in
@@ -170,6 +189,7 @@ private final class SourceBuffer: NSObject, WKNavigationDelegate, WKScriptMessag
                     guard case .success = result else { self.failed(); return }
                     self.loading = false
                     self.ready = true
+                    self.updatePalette(.current)
                     webView.window?.makeFirstResponder(webView)
                 }
             } catch {
@@ -255,6 +275,7 @@ private final class EditorWebView: WKWebView {
 }
 
 private struct MonacoView: NSViewRepresentable {
+    @ObservedObject private var appearance = AppearanceManager.shared
     let buffer: SourceBuffer
     func makeCoordinator() -> SourceBuffer { buffer }
     func makeNSView(context: Context) -> WKWebView {
@@ -267,7 +288,9 @@ private struct MonacoView: NSViewRepresentable {
         buffer.attach(view)
         return view
     }
-    func updateNSView(_ nsView: WKWebView, context: Context) {}
+    func updateNSView(_ nsView: WKWebView, context: Context) {
+        buffer.updatePalette(appearance.theme)
+    }
     static func dismantleNSView(_ view: WKWebView, coordinator: SourceBuffer) { coordinator.detach(view) }
 }
 
@@ -293,6 +316,7 @@ private struct SourceSheet: View {
                     .buttonStyle(.borderedProminent).disabled(!model.ready || model.saving || !model.changed)
             }.padding(12)
         }.frame(minWidth: 700, minHeight: 390)
+        .themePanel()
         .interactiveDismissDisabled()
         .confirmationDialog(L10n.t("native.source.discard"), isPresented: $model.confirm, titleVisibility: .visible) {
             Button(L10n.t("native.source.discard"), role: .destructive) { model.finish(false) }

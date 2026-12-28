@@ -42,7 +42,7 @@ final class SidePreview: NSView {
         label.frame = .init(x: 12, y: bounds.height - 28, width: max(0, bounds.width - 46), height: 20)
         let area = NSRect(x: 8, y: 0, width: max(0, bounds.width - 8), height: max(0, bounds.height - 36))
         if !isHidden { preview.frame = area }
-        details.frame = area.insetBy(dx: 10, dy: 12)
+        details.frame = area.width >= 20 && area.height >= 24 ? area.insetBy(dx: 10, dy: 12) : .zero
     }
 
     func clear() {

@@ -57,6 +57,8 @@ private final class TaskProgressControl: NSControl {
         setContentHuggingPriority(.required, for: .horizontal)
         setContentCompressionResistancePriority(.required, for: .horizontal)
 
+        NotificationCenter.default.addObserver(self, selector: #selector(refreshKeyState),
+                                               name: .filemanAppearanceDidChange, object: nil)
         ring.translatesAutoresizingMaskIntoConstraints = false
         percentLabel.translatesAutoresizingMaskIntoConstraints = false
         percentLabel.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold)
@@ -116,9 +118,9 @@ private final class TaskProgressControl: NSControl {
         refreshKeyState()
     }
 
-    private func refreshKeyState() {
+    @objc private func refreshKeyState() {
         let active = window?.isKeyWindow ?? true
-        ring.tint = active ? .controlAccentColor : .secondaryLabelColor
+        ring.tint = active ? FilemanTheme.current.accent : .secondaryLabelColor
         percentLabel.textColor = active ? .labelColor : .secondaryLabelColor
     }
 

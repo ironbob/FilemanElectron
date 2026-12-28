@@ -16,14 +16,14 @@ extension ComparisonModel {
             let name = file?.pair.left?.name ?? "file"
             var records = [[String]]()
             if !patch {
-                func add(_ pair: ComparisonPair, _ status: ComparisonStatus, _ detail: String?) {
+                @MainActor func add(_ pair: ComparisonPair, _ status: ComparisonStatus, _ detail: String?) {
                     records.append([cmp(status.rawValue),pair.left?.file.path ?? "", pair.left.map { String($0.size) } ?? "",
                                     pair.right?.file.path ?? "",pair.right.map { String($0.size) } ?? "",detail ?? ""])
                 }
                 if let file {
                     add(file.pair, file.result ?? file.pair.status, file.notice)
                 } else {
-                    func walk(_ node: CompareNode) {
+                    @MainActor func walk(_ node: CompareNode) {
                         add(node.pair, node.status, node.detail)
                         for child in node.children ?? [] { walk(child) }
                     }

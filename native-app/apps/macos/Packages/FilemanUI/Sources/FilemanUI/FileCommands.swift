@@ -548,7 +548,9 @@ extension WorkspaceViewController {
             existing.showWindow(nil)
             return
         }
-        let info = FileInfoWindow(entry: entry, device: device, core: core as? LiveFilemanCore)
+        let type = device == "local" ? DeviceType.local : bootstrap.devices.first { $0.id == device }?.deviceType
+        let request = type.flatMap { mediaThumbnails.request(entry, device: device, type: $0) }
+        let info = FileInfoWindow(entry: entry, device: device, core: core as? LiveFilemanCore, thumbnail: request)
         info.onClose = { [weak self] in self?.infoWindows[key] = nil }
         infoWindows[key] = info
         info.showWindow(nil)

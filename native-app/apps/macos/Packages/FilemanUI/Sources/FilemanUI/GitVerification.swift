@@ -157,7 +157,8 @@ extension LiveWorkspaceVerification {
             print("FILEMAN_GIT_VIEWS_PASS clean modified untracked list grid columns")
         }
         controller.showListAction(nil)
-        guard table.tableColumns.allSatisfy({ !$0.isHidden }), pane.columns.child.path == nil,
+        guard table.tableColumns.filter({ !$0.isHidden }).map({ $0.identifier.rawValue }) == expectedListColumns,
+              pane.columns.child.path == nil,
               pane.columns.parent.path == nil else { throw Failure("Column reset") }
         print("FILEMAN_COLUMNS_PASS palette link target Git parent child promote arrows reset")
         workspace.navigate(state: state, to: original, recordHistory: false)

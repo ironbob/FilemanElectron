@@ -23,9 +23,9 @@ final class MarqueeSelection: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.controlAccentColor.withAlphaComponent(0.16).setFill()
+        FilemanTheme.current.accent.withAlphaComponent(0.16).setFill()
         bounds.fill()
-        NSColor.controlAccentColor.setStroke()
+        FilemanTheme.current.accent.setStroke()
         NSBezierPath(rect: bounds.insetBy(dx: 0.5, dy: 0.5)).stroke()
     }
 

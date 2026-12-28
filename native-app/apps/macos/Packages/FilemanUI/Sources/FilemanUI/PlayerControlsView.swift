@@ -34,6 +34,7 @@ final class PlayerControlModel: ObservableObject {
 }
 
 struct PlayerControlsView: View {
+    @ObservedObject private var appearance = AppearanceManager.shared
     @ObservedObject var model: PlayerControlModel
     @State private var dragTime: Double?
 
@@ -72,7 +73,7 @@ struct PlayerControlsView: View {
                         .font(.system(size: 12, weight: .bold))
                         .foregroundStyle(Color(nsColor: .alternateSelectedControlTextColor))
                         .frame(width: 30, height: 30)
-                        .background(Circle().fill(Color.accentColor))
+                        .background(Circle().fill(Color(nsColor: appearance.theme.accent)))
                 }
                 .buttonStyle(.plain)
                 .help(L10n.t(model.isPaused ? "preview.video.playTip" : "preview.video.pauseTip"))
@@ -106,7 +107,7 @@ struct PlayerControlsView: View {
                     in: 0...100
                 )
                 .controlSize(.mini)
-                .tint(.accentColor)
+                .tint(Color(nsColor: appearance.theme.accent))
                 .frame(width: 54)
                 .accessibilityLabel(L10n.t("preview.video.volumeAria"))
 
@@ -242,7 +243,7 @@ struct PlayerControlsView: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(active ? Color.accentColor : Color.primary)
+                .foregroundStyle(active ? Color(nsColor: appearance.theme.accent) : Color.primary)
                 .frame(width: 24, height: 24)
                 .contentShape(Rectangle())
         }
@@ -254,13 +255,14 @@ struct PlayerControlsView: View {
     private func menuIcon(_ symbol: String, active: Bool) -> some View {
         Image(systemName: symbol)
             .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(active ? Color.accentColor : Color.primary)
+            .foregroundStyle(active ? Color(nsColor: appearance.theme.accent) : Color.primary)
             .frame(width: 24, height: 24)
             .contentShape(Rectangle())
     }
 }
 
 private struct ScrubberBar: View {
+    @ObservedObject private var appearance = AppearanceManager.shared
     let current: Double
     let duration: Double
     let isDragging: Bool
@@ -277,10 +279,10 @@ private struct ScrubberBar: View {
                     .fill(Color.primary.opacity(0.22))
                     .frame(height: 4)
                 Capsule()
-                    .fill(Color.accentColor)
+                    .fill(Color(nsColor: appearance.theme.accent))
                     .frame(width: max(4, width * fraction), height: 4)
                 Circle()
-                    .fill(Color.accentColor)
+                    .fill(Color(nsColor: appearance.theme.accent))
                     .frame(width: isDragging ? 13 : 10, height: isDragging ? 13 : 10)
                     .position(x: knobX, y: proxy.size.height / 2)
                     .shadow(color: Color(nsColor: .shadowColor), radius: 1.5, y: 0.5)

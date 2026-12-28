@@ -79,7 +79,7 @@ public enum LiveWorkspaceVerification {
         options["fileman.showHidden"] = false
         defaults.setVolatileDomain(options, forName: UserDefaults.argumentDomain)
         L10n.configure(language: language)
-        NSApp.appearance = appearance.nsAppearance
+        AppearanceManager.shared.install(appearance, notify: false)
         print("FILEMAN_VERIFICATION_PASS isolated \(language.rawValue) \(appearance.rawValue)")
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appending(path: "FilemanWorkspace-\(UUID().uuidString)")
@@ -113,6 +113,10 @@ public enum LiveWorkspaceVerification {
         workspace.logLibrary = LogLibrary(defaults: isolated)
         workspace.comparisonHistory = ComparisonHistory(defaults: isolated)
         defer { isolated.removePersistentDomain(forName: suite) }
+        if environment["FILEMAN_VERIFY_THUMBNAILS_ONLY"] == "1" {
+            try await verifyLocalThumbnails(controller)
+            return
+        }
         if environment["FILEMAN_VERIFY_PICTURES_ONLY"] == "1" {
             try await verifyPictures(controller)
             return
@@ -282,6 +286,7 @@ public enum LiveWorkspaceVerification {
         try await verifyComparison(controller)
         try await verifyLogs(controller, defaults: isolated)
         try await verifyGitAndPalette(controller)
+        try await verifyLocalThumbnails(controller)
         try await verifyPictures(controller)
         try await verifyVideo(controller)
         try await verifyPackage(root: root, controller: controller)
@@ -1276,13 +1281,23 @@ public enum LiveWorkspaceVerification {
         print("FILEMAN_MARQUEE_PASS hotspots reverse cancel toggle additive clear")
     }
 
+    static var expectedListColumns: [String] {
+        var expected = ["name", "size", "modified", "kind"]
+        if UserDefaults.standard.bool(forKey: "fileman.showPermissions") { expected.append("permissions") }
+        return expected
+    }
+
     private static func verifyCells(in pane: FilePaneViewController, file: URL) throws {
         pane.view.layoutSubtreeIfNeeded()
         guard let table = table(in: pane.view) else { throw Failure("No list") }
         table.layoutSubtreeIfNeeded()
-        for column in table.tableColumns.indices {
+        let visible = table.tableColumns.indices.filter { !table.tableColumns[$0].isHidden }
+        guard visible.map({ table.tableColumns[$0].identifier.rawValue }) == expectedListColumns else {
+            throw Failure("Unexpected list columns")
+        }
+        for column in visible {
             guard let cell = table.view(atColumn: column, row: 0, makeIfNecessary: true) as? FileRowCellView
-            else { throw Failure("No list cell") }
+            else { throw Failure("No list cell at column \(column)") }
             cell.layoutSubtreeIfNeeded()
             guard cell.labelField.frame.width > 0, cell.bounds.contains(cell.labelField.frame),
                   !cell.labelField.stringValue.isEmpty else { throw Failure("Column \(column) clipped") }

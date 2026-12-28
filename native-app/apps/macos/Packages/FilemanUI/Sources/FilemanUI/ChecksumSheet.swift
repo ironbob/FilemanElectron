@@ -154,6 +154,7 @@ struct ChecksumSheet: View {
             }
         }
         .padding(20).frame(width: 588)
+        .themePanel()
         .onDisappear { model.cancel() }
     }
 

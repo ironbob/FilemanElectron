@@ -25,7 +25,7 @@
 
 | 需求 | P0 总数 | P1 总数 | 明确未闭环的下限 | 依据 |
 | --- | ---: | ---: | ---: | --- |
-| [手机文件管理](../../prd/2026-08-07-mobile-file-management-requirements.md) | 9 | 4 | — | [手机缩略图](../apps/macos/Packages/FilemanUI/Sources/FilemanUI/MobileThumbnails.swift)已接入列表和网格。普通手机传输的[同名询问](#手机传输同名处理)已通过隔离测试。真机部分另计。 |
+| [手机文件管理](../../prd/2026-08-07-mobile-file-management-requirements.md) | 9 | 4 | — | [手机缩略图](../apps/macos/Packages/FilemanUI/Sources/FilemanUI/MediaThumbnails.swift)已接入列表、网格和分栏。普通手机传输的[同名询问](#手机传输同名处理)已通过隔离测试。真机部分另计。 |
 | [内置对比](../../prd/2026-08-14-built-in-compare-requirements.md) | 18 | 7 | — | [对比窗口](../apps/macos/Packages/FilemanUI/Sources/FilemanUI/ComparisonView.swift)支持本机拖放换源、组合筛选及预设、全部已扫描文件验证、差异上下文和查找、手动编码、最近对比与恢复、差异块编辑和备份、图片校准及 EXIF。 |
 | [目录监听与快捷操作](../../prd/2026-08-15-dir-watch-quickwin-requirements.md) | 5 | 4 | — | 已有合并刷新、选区保护、路径复制和打开方式。仍需外部应用与实网测试。 |
 | [文件语义](../../prd/2026-08-15-file-semantics-requirements.md) | 3 | 3 | — | 列表、网格和分栏均验证符号链接标记、目标提示与 Git 状态同时显示。 |
@@ -220,7 +220,11 @@ FILEMAN_LOCAL_PASS list grid copy duplicate filter watch navigation tabs tasks s
 
 ## 手机缩略图
 
-列表和网格对 Android、iOS、鸿蒙上的图片和视频异步生成缩略图。先显示文件类型图标，短暂停留后，按可见单元格的请求在每个工作区内依次读取文件。使用现有的临时预览目录和 256 MiB 文件上限，需要读完整个文件。过大、无法解码、设备断开时保留类型图标。图片使用 ImageIO 根据方向缩放，视频使用 AVFoundation 抽取画面。完成或失败后释放临时副本。缓存仅留在内存中，按设备、路径、大小和修改时间区分。大小和时间均不变的替换可能显示旧图。
+本机、手机、网络设备和压缩包共用缩略图加载器。列表、网格和分栏会异步解码可见的图片与视频。网格给视频帧加播放标记。图片使用 ImageIO 校正方向和缩放，视频优先用 AVFoundation，MKV、WebM 等容器可使用播放器自带的 FFmpeg 解码库。无法直接解码时再尝试 Quick Look。加载期间或失败时保留类型图标。缩略图按设备、路径、大小和修改时间缓存在内存中，切换主题无需重新解码。大小和时间均不变的替换可能显示旧图。
+
+本地文件直接读取。需要临时副本的文件按工作区串行读取，遵循现有 256 MiB 预览上限并在使用后释放。SMB、SSH 和 WebDAV 上超过 16 MiB 的视频，以及 Android 和 iOS 上超过 256 MiB 的视频，只尝试解码开头的 256 KiB。首帧或索引不在此范围时保留图标。鸿蒙和压缩包使用完整临时副本。
+
+[本机窗口测试](../apps/macos/Packages/FilemanUI/Sources/FilemanUI/MediaThumbnailVerification.swift)在列表、网格和相邻分栏检查实际缩略图，包含 4K HEVC MKV 样本。单独验证可设置 `FILEMAN_VERIFY_THUMBNAILS_ONLY=1` 再运行 `--verify-local`。可选 `FILEMAN_MEDIA_FIXTURES` 指向包含 320×240 的 `movie.mp4`、`movie.webm` 和 `movie.avi` 的目录，测试完整文件及文件头解码。
 
 [隔离 Android 窗口测试](../apps/macos/Packages/FilemanUI/Sources/FilemanUI/MobileThumbnailVerification.swift)核对真实单元格、图像尺寸、缓存复用、过期、损坏和复用行切换。[iOS 与鸿蒙协议测试](../apps/macos/Packages/FilemanCoreFFI/Tests/FilemanCoreFFITests/MobileThumbnailTests.swift)读取同一组 PNG 和 MOV 样本，检查解码尺寸及临时文件回收。真实手机、相册视频、慢速连接及更大文件仍需另测。
 

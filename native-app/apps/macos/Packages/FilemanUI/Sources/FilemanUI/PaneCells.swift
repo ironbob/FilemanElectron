@@ -2,7 +2,6 @@ import AppKit
 import FilemanCoreFFI
 import FilemanHost
 import Foundation
-import UniformTypeIdentifiers
 
 // MARK: - Tag dots
 
@@ -106,7 +105,7 @@ final class FileRowCellView: NSTableCellView {
             labelField.frame = rect(mode == .size ? 4 : 6, bounds.width - 12, height)
             return
         }
-        iconImageView.frame = rect(4, 17, 17)
+        iconImageView.frame = FilemanTheme.current.themed ? rect(2, 20, 20) : rect(4, 17, 17)
         var right = bounds.width - 5
         if !gitLabel.isHidden {
             let badge = gitLabel.intrinsicContentSize
@@ -131,20 +130,24 @@ final class FileRowCellView: NSTableCellView {
         let emphasized = backgroundStyle == .emphasized
         switch mode {
         case .name:
-            labelField.textColor = emphasized ? .alternateSelectedControlTextColor : .labelColor
+            labelField.textColor = emphasized ? .alternateSelectedControlTextColor : FilemanTheme.current.ink
             gitLabel.textColor = emphasized ? .alternateSelectedControlTextColor : badgeColor
         case .size, .modified, .kind, .permissions:
-            labelField.textColor = emphasized ? .alternateSelectedControlTextColor : .secondaryLabelColor
+            labelField.textColor = emphasized ? .alternateSelectedControlTextColor : FilemanTheme.current.secondary
         }
     }
 
-    override func prepareForReuse() {
-        super.prepareForReuse()
+    func cancelIconLoad() {
         iconTask?.cancel()
         iconTask = nil
     }
 
-    func configureName(entry: FileEntry, provider: SystemIconProvider, thumbnail: MobileThumbnails.Request?) {
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        cancelIconLoad()
+    }
+
+    func configureName(entry: FileEntry, provider: SystemIconProvider, thumbnail: MediaThumbnails.Request?) {
         representedPath = entry.path
         labelField.stringValue = entry.name
         labelField.toolTip = entry.symlinkTarget.map { entry.path + " → " + $0 } ?? entry.path
@@ -163,7 +166,7 @@ final class FileRowCellView: NSTableCellView {
         setAccessibilityLabel(entry.name)
 
         iconTask?.cancel()
-        let cached = provider.cachedIcon(for: entry)
+        let cached = ThemeAssets.shared.file(entry) ?? provider.cachedIcon(for: entry)
         iconImageView.image = cached ?? Symbol.image(entry.kind == .dir ? "folder" : "doc", pointSize: 13)
         guard thumbnail != nil || cached == nil else { return }
         iconTask = Task { @MainActor [weak self] in
@@ -222,6 +225,7 @@ final class FileRowCellView: NSTableCellView {
 @MainActor
 final class FileGridItemView: NSView {
     let iconImageView = NSImageView()
+    private let playBadge = NSImageView()
     let labelField = NSTextField(labelWithString: "")
     let gitLabel = NSTextField(labelWithString: "")
     private var badgeColor: NSColor = .systemOrange
@@ -243,6 +247,14 @@ final class FileGridItemView: NSView {
         labelField.lineBreakMode = .byTruncatingMiddle
         labelField.maximumNumberOfLines = 1
         addSubview(iconImageView)
+        playBadge.image = NSImage(systemSymbolName: "play.fill", accessibilityDescription: nil)
+        playBadge.contentTintColor = .white
+        playBadge.imageScaling = .scaleProportionallyDown
+        playBadge.wantsLayer = true
+        playBadge.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.58).cgColor
+        playBadge.layer?.cornerRadius = 8
+        playBadge.isHidden = true
+        addSubview(playBadge)
         addSubview(labelField)
         gitLabel.font = .monospacedSystemFont(ofSize: 11, weight: .bold)
         gitLabel.isHidden = true
@@ -268,6 +280,12 @@ final class FileGridItemView: NSView {
             width: icon,
             height: icon
         )
+        if !playBadge.isHidden, let size = iconImageView.image?.size {
+            let ratio = min(1, icon / max(size.width, size.height, 1))
+            playBadge.frame = NSRect(x: iconImageView.frame.midX - size.width * ratio / 2 + 2,
+                                     y: iconImageView.frame.midY + size.height * ratio / 2 - 18,
+                                     width: 16, height: 16)
+        }
         labelField.frame = NSRect(
             x: 8,
             y: 10 + icon + 5,
@@ -307,7 +325,14 @@ final class FileGridItemView: NSView {
         refreshSelectionAppearance()
     }
 
+    func showThumbnail(_ image: NSImage, movie: Bool) {
+        iconImageView.image = image
+        playBadge.isHidden = !movie || min(image.size.width, image.size.height) < 20
+        needsLayout = true
+    }
+
     func configure(entry: FileEntry) {
+        playBadge.isHidden = true
         entryPath = entry.path
         tags = entry.colorTags
         gitLabel.stringValue = entry.gitStatus?.letter ?? ""
@@ -329,13 +354,17 @@ final class FileGridItemView: NSView {
 
     private func refreshSelectionAppearance() {
         gitLabel.textColor = (isSelectedForDisplay && windowIsActive) ? .alternateSelectedControlTextColor : badgeColor
-        labelField.textColor = (isSelectedForDisplay && windowIsActive) ? .alternateSelectedControlTextColor : .labelColor
+        labelField.textColor = (isSelectedForDisplay && windowIsActive) ? .alternateSelectedControlTextColor : FilemanTheme.current.ink
         needsDisplay = true
     }
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         if isSelectedForDisplay {
+            if FilemanTheme.current.themed {
+                FilemanTheme.current.drawSelection(bounds.insetBy(dx: 4, dy: 4), active: windowIsActive)
+                return
+            }
             let fill = windowIsActive ? NSColor.selectedContentBackgroundColor : NSColor.unemphasizedSelectedContentBackgroundColor
             fill.setFill()
             NSBezierPath(roundedRect: bounds.insetBy(dx: 4, dy: 4), xRadius: 10, yRadius: 10).fill()
@@ -362,24 +391,26 @@ final class FileGridItem: NSCollectionViewItem {
         }
     }
 
-    override func prepareForReuse() {
-        super.prepareForReuse()
+    func cancelIconLoad() {
         iconTask?.cancel()
         iconTask = nil
     }
 
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        cancelIconLoad()
+    }
+
     func configure(entry: FileEntry, provider: SystemIconProvider, iconSize: CGFloat,
-                   thumbnail: MobileThumbnails.Request?, local: Bool) {
+                   thumbnail: MediaThumbnails.Request?, local: Bool) {
         guard let gridView else { return }
         representedPath = entry.path
         gridView.configure(entry: entry)
         gridView.iconSize = iconSize
         gridView.setSelected(isSelected)
         iconTask?.cancel()
-        let cached = provider.cachedIcon(for: entry)
-        let type = entry.fileExtension.flatMap { UTType(filenameExtension: $0) }
-        let richPreview = local && entry.kind == .file &&
-            (type?.conforms(to: .image) == true || type?.conforms(to: .movie) == true || type == .pdf)
+        let cached = ThemeAssets.shared.file(entry, grid: true) ?? provider.cachedIcon(for: entry)
+        let richPreview = local && entry.kind == .file && entry.fileExtension?.lowercased() == "pdf"
         gridView.iconImageView.image = cached ?? Symbol.image(entry.kind == .dir ? "folder" : "doc", pointSize: 22)
         guard richPreview || thumbnail != nil || cached == nil else { return }
         iconTask = Task { @MainActor [weak self, weak gridView] in
@@ -389,7 +420,7 @@ final class FileGridItem: NSCollectionViewItem {
             guard !Task.isCancelled, self?.representedPath == entry.path else { return }
             if let thumbnail {
                 if let image = await thumbnail(), !Task.isCancelled, self?.representedPath == entry.path {
-                    gridView?.iconImageView.image = image
+                    gridView?.showThumbnail(image, movie: MediaThumbnails.Kind(entry) == .movie)
                 }
                 return
             }
@@ -594,7 +625,7 @@ final class PaneIndicatorView: NSView {
         super.draw(dirtyRect)
         guard isActive else { return }
         let windowActive = window?.isKeyWindow ?? true
-        let color = windowActive ? NSColor.controlAccentColor : NSColor.separatorColor
+        let color = windowActive ? FilemanTheme.current.accent : NSColor.separatorColor
         color.setFill()
         bounds.fill()
     }
@@ -604,7 +635,7 @@ final class PaneIndicatorView: NSView {
 final class PaneStatusBarView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        NSColor.windowBackgroundColor.setFill()
+        FilemanTheme.current.chrome.setFill()
         bounds.fill()
         NSColor.separatorColor.setFill()
         NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill()

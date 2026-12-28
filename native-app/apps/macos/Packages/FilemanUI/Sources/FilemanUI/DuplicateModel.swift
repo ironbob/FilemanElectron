@@ -157,6 +157,7 @@ final class DuplicateModel: WorkspaceTool {
         let ids = selected
         let alert = NSAlert()
         alert.alertStyle = .warning
+        if let icon = ThemeAssets.shared.file(.trash, grid: true) { alert.icon = icon }
         alert.messageText = L10n.t(permanent ? "native.file.confirmDelete" : "native.file.confirmTrash",
                                    ["count": String(ids.count)])
         let sample = report.groups.lazy.flatMap(\.files).filter { ids.contains($0.id) }.prefix(5)

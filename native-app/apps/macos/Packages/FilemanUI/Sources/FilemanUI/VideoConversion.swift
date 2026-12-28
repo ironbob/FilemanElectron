@@ -60,6 +60,7 @@ struct VideoSheet: View {
             }.padding(14)
         }
         .frame(width: 480, height: 358)
+        .themePanel()
         .background(.regularMaterial)
     }
 }
@@ -95,6 +96,7 @@ extension WorkspaceViewController {
 }
 
 struct TaskResults: View {
+    @ObservedObject private var appearance = AppearanceManager.shared
     let task: FileTaskSnapshot
     let locate: (ToolFile, Bool) -> Void
 
@@ -139,7 +141,16 @@ struct TaskResults: View {
 
     private func endpoint(_ key: String, file: ToolFile, directory: Bool) -> some View {
         Button { locate(file, directory) } label: {
-            Label(L10n.t("native.tasks." + key), systemImage: directory ? "folder" : "doc")
-        }.buttonStyle(.link).help(file.path)
+            Label {
+                Text(L10n.t("native.tasks." + key))
+            } icon: {
+                if let image = ThemeAssets.shared.symbol(directory ? .folder : .doc) {
+                    Image(nsImage: image).resizable().frame(width: 14, height: 14)
+                } else {
+                    Image(systemName: directory ? "folder" : "doc")
+                }
+            }
+            .foregroundStyle(Color(nsColor: appearance.theme.accent))
+        }.buttonStyle(.plain).help(file.path)
     }
 }

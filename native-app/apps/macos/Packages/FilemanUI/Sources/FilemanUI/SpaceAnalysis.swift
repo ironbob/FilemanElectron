@@ -167,7 +167,7 @@ private struct SpaceAnalysisView: View {
                 ContentUnavailableView(model.message ?? "", systemImage: "info.circle")
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(nsColor: .windowBackgroundColor))
+            .themePanel()
     }
 }
 
@@ -177,6 +177,7 @@ private struct SpaceAnalysisView: View {
 }
 
 private struct SpaceChart: View {
+    @ObservedObject private var appearance = AppearanceManager.shared
     let model: SpaceModel
     let report: SpaceReport
     @State private var hovered: String?
@@ -240,7 +241,7 @@ private struct SpaceChart: View {
                                         }.frame(height: 3)
                                     }
                                 }.padding(8).contentShape(Rectangle())
-                                    .background(hovered == item.id ? Color.accentColor.opacity(0.16) : .clear)
+                                    .background(hovered == item.id ? Color(nsColor: appearance.theme.accent).opacity(0.16) : .clear)
                             }.buttonStyle(.plain).disabled(item.others > 0)
                                 .onHover { hovered = $0 ? item.id : nil }
                                 .help(name(item) + "\n" + summary(item.usage))

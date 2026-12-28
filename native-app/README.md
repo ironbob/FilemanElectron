@@ -19,8 +19,9 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin
 - `--test` 校验词条，运行 Rust 工作区和 Swift Testing 集成测试，构建 Debug，再执行 `--verify-local`。应用以禁止激活模式在独立临时目录中创建窗口和文件，验证双栏列表、网格、文件复制、名称筛选、目录监听、导航、标签、分栏、会话恢复、重命名与撤销、ZIP 和加密 7z 的创建、只读浏览、文件承诺、解压、校验和、查重和内容搜索。Swift 的废纸篓测试使用隔离的测试宿主。
 - `verify-macos-devices.sh` 使用 uv 在构建目录隔离安装 Python 测试依赖 asyncssh，只访问本机临时服务。默认覆盖 SFTP、WebDAV、ADB 服务、测试用 hdc 与 AFC 动态库替身。在安装 Homebrew Samba 的机器上可先设置 `export FILEMAN_TEST_SMBD="$(brew --prefix samba)/sbin/samba-dot-org-smbd"` 增加 SMB 回环测试。设备测试须在对应架构的构建之后运行，可用 `FILEMAN_LARGE_TRANSFER=1 ./scripts/verify-macos-devices.sh --release` 复现 1 GiB 双向传输。打包后将参数换成 `--dmg` 可验证只读挂载的镜像，同时设置 `FILEMAN_BENCH_WINDOW=1` 可额外测量 10 万文件目录的打开耗时。
 - `--release` 生成双架构应用，校验签名、架构并执行上述窗口验证。`package-macos.sh` 还会只读挂载镜像，验证包内签名和运行结果，然后输出 `apps/macos/build/Fileman-Native-*-local-universal.dmg`。构建变体共享生成目录，应顺序执行。当前只有本地 ad-hoc 签名，尚未进行 Developer ID 签名和公证。此预览包启用 Hardened Runtime，并针对无团队标识的临时签名使用 `disable-library-validation`。此例外只用于本地测试。
+- 在「设置」的外观区点击样图，或按 ⌘K 搜索主题名称。系统模式保留 macOS 的外观和文件图标。自选主题使用 `FilemanUI/Themes` 中的图标，仅三套二次元主题显示场景插画。文件缩略图、视频、图片及颜色标签保留原色。
 - 默认启动时左栏打开个人目录，右栏优先打开下载目录。`--path` 将两栏都指向指定目录。可在设置中选择恢复上次窗口的本地标签页和分栏。收藏和标签存放在 `~/Library/Application Support/com.fileman.native/`，不会迁移或覆盖 Electron 配置。
-- 已接入列表、网格、分栏视图、本机与手机媒体缩略图、隐藏文件、QuickJump、目录监听、Finder 文件 URL 粘贴与拖放、跨栏复制及移动、新建、行内与批量改名、废纸篓与永久删除、符号链接、权限、收藏和标签、独立简介窗口、Quick Look 与本地媒体播放。任务列表支持暂停队列、取消任务和重试未完成项。撤销覆盖重命名、同卷移动和移至废纸篓。复制、新建和永久删除不可撤销。批量任务中断后，已提交的项会保留。
+- 已接入列表、网格、分栏视图、[图片和视频缩略图](docs/local-preview.md#手机缩略图)、隐藏文件、QuickJump、目录监听、Finder 文件 URL 粘贴与拖放、跨栏复制及移动、新建、行内与批量改名、废纸篓与永久删除、符号链接、权限、收藏和标签、独立简介窗口、Quick Look 与本地媒体播放。任务列表支持暂停队列、取消任务和重试未完成项。撤销覆盖重命名、同卷移动和移至废纸篓。复制、新建和永久删除不可撤销。批量任务中断后，已提交的项会保留。
 - 本机 HAP 支持批量安装到选定的鸿蒙设备。设备上的包只能装到来源设备。未连接手机时双击本机 HAP 可浏览包内文件。详见[鸿蒙安装队列](docs/local-preview.md#鸿蒙安装队列)。
 - 选中本机 APK 后选择「显示简介」可查看包名、应用名、版本、Android API 等级和可解析的图标。已授权的 Android 手机在线时，双击本机 APK 可选设备并确认安装，右键「浏览安装包」仍可只读浏览。没有可用手机时双击直接浏览。Android 共享存储内的 APK 只能装到来源手机。确认安装会替换同包名应用并保留数据。安装功能已通过隔离测试，仍待真机验证。[安装包验收记录](docs/local-preview.md#安装包简介)
 - 双击本机图片或选择「查看与编辑图片」，在新标签页中浏览同目录或选中的图片。空格仍打开快速查看。使用拖动平移、捏合缩放、旋转、按比例裁剪，或点笔尖添加箭头、矩形、椭圆、画笔和文字。选择工具支持框选、移动和拖动控制点缩放。⌘Z 撤销，⇧⌘Z 重做，⌘S 查看预计尺寸和大小并保存。
@@ -81,7 +82,8 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin
 | 参数 | 作用 |
 |---|---|
 | `--language zh-Hans\|en` | 语言（Live 切换亦可，见设置窗口） |
-| `--appearance light\|dark\|system` | 外观（默认跟随系统） |
+| `--appearance system\|light\|dark\|magic\|mech\|fox` | 依次为跟随系统（默认）、晴湾、深潮、星愿邮局、零号机库、月下稻荷。启动参数会保存选择。 |
+| `--verify-themes` | 用模拟文件在同一窗口依次切换主题，检查标签、选中项、列表、网格和素材。可选环境变量 `FILEMAN_THEME_SHOTS` 指向空目录，仅截取测试窗口，需要系统允许截屏。 |
 | `-AppleAccentColor 5\|3\|1\|-1` | 系统强调色参数（紫 / 绿 / 橙 / 石墨） |
 | `--select-name <文件名>` | 打开后选中指定条目（用于强调色/选中态截图） |
 | `--tabs 2` | 启动两个标签（展示 28pt 标签条） |

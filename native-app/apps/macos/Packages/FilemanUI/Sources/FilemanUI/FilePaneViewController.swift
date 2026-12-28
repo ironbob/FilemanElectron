@@ -9,7 +9,7 @@ import UniformTypeIdentifiers
 protocol FilePaneDelegate: AnyObject {
     var core: FilemanCoreClient { get }
     var showHidden: Bool { get }
-    var mobileThumbnails: MobileThumbnails { get }
+    var mediaThumbnails: MediaThumbnails { get }
     func filePane(_ pane: FilePaneViewController, enterColumn path: String, selecting entryPath: String?)
     func applyColor(_ color: FileColorTag?)
     func run(_ command: FileCommand)
@@ -192,6 +192,57 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
         setupList()
         setupGrid()
         setupOverlays()
+        applyTheme()
+        NotificationCenter.default.addObserver(self, selector: #selector(themeChanged),
+                                               name: .filemanAppearanceDidChange, object: nil)
+    }
+
+    private func applyTheme() {
+        let theme = FilemanTheme.current
+        for scroll in [listScrollView, gridScrollView, columns.parent.scroll, columns.child.scroll] {
+            scroll.drawsBackground = !theme.themed
+            scroll.contentView.drawsBackground = !theme.themed
+        }
+        for table in [tableView, columns.parent.table, columns.child.table] {
+            table.usesAlternatingRowBackgroundColors = !theme.themed
+            table.backgroundColor = theme.themed ? .clear : .textBackgroundColor
+        }
+        gridView.backgroundColors = theme.themed ? [.clear] : [.textBackgroundColor]
+        branchLabel.textColor = theme.accent
+        activeIndicator.needsDisplay = true
+        statusBar.needsDisplay = true
+    }
+
+    @objc private func themeChanged() {
+        applyTheme()
+        updatePathControl()
+        updateStatus()
+        // Keep the field editor, scroll offsets and selection when switching themes.
+        for table in [tableView, columns.parent.table, columns.child.table] where table.numberOfRows > 0 {
+            let range = table.rows(in: table.visibleRect)
+            if range.length > 0 {
+                table.reloadData(forRowIndexes: IndexSet(integersIn: range.location..<NSMaxRange(range)),
+                                 columnIndexes: IndexSet(integersIn: 0..<table.numberOfColumns))
+            }
+            table.needsDisplay = true
+        }
+        if state.viewMode == .grid {
+            for case let item as FileGridItem in gridView.visibleItems() {
+                guard let index = gridView.indexPath(for: item)?.item, state.entries.indices.contains(index) else { continue }
+                let entry = state.displayEntry(index)
+                item.configure(entry: entry, provider: iconProvider, iconSize: gridIconSize,
+                               thumbnail: delegate?.mediaThumbnails.request(entry, in: state),
+                               local: state.deviceType == .local && !state.isArchive && delegate?.canPerform(.refresh) == true)
+            }
+        }
+    }
+
+    func tableView(_ tableView: NSTableView, didRemove rowView: NSTableRowView, forRow row: Int) {
+        (rowView.view(atColumn: 0) as? FileRowCellView)?.cancelIconLoad()
+    }
+
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        ThemeRowView()
     }
 
     private func setupStatusBar() {
@@ -591,7 +642,7 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
         let items: [NSPathControlItem] = state.segments.enumerated().map { index, segment in
             let item = NSPathControlItem()
             let active = isActivePane && (view.window?.isKeyWindow ?? true)
-            let color: NSColor = active ? .labelColor : .secondaryLabelColor
+            let color = active ? FilemanTheme.current.accent : FilemanTheme.current.secondary
             let font = NSFont.systemFont(ofSize: 11, weight: isActivePane ? .medium : .regular)
             item.attributedTitle = NSAttributedString(
                 string: segment.label,
@@ -635,20 +686,20 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
             return Symbol.image(Self.deviceSymbol(for: state.deviceType), pointSize: 12)
         }
         if segment.isArchiveRoot {
-            return PanePathIcons.archive
+            return ThemeAssets.shared.symbol(.zip) ?? PanePathIcons.archive
         }
         if index == 0 {
             if state.deviceType == .local {
-                return PanePathIcons.volume
+                return ThemeAssets.shared.symbol(.drive) ?? PanePathIcons.volume
             }
         }
         if segment.isInsideArchive {
-            return PanePathIcons.folder
+            return ThemeAssets.shared.symbol(.folder) ?? PanePathIcons.folder
         }
         if state.deviceType == .local && index == 0 {
-            return PanePathIcons.volume
+            return ThemeAssets.shared.symbol(.drive) ?? PanePathIcons.volume
         }
-        return PanePathIcons.folder
+        return ThemeAssets.shared.symbol(.folder) ?? PanePathIcons.folder
     }
 
     private static func deviceSymbol(for type: DeviceType) -> String {
@@ -925,7 +976,7 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
             let identifier = NSUserInterfaceItemIdentifier("cell.name")
             let cell = (tableView.makeView(withIdentifier: identifier, owner: self) as? FileRowCellView)
                 ?? FileRowCellView(mode: .name, identifier: identifier)
-            cell.configureName(entry: entry, provider: iconProvider, thumbnail: delegate?.mobileThumbnails.request(entry, in: state))
+            cell.configureName(entry: entry, provider: iconProvider, thumbnail: delegate?.mediaThumbnails.request(entry, in: state))
             return cell
         }
         let mode: FileRowCellView.Mode
@@ -978,9 +1029,14 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
         }
         let entry = state.displayEntry(indexPath.item)
         gridItem.configure(entry: entry, provider: iconProvider, iconSize: gridIconSize,
-                           thumbnail: delegate?.mobileThumbnails.request(entry, in: state),
+                           thumbnail: delegate?.mediaThumbnails.request(entry, in: state),
                            local: !state.isArchive && state.deviceType == .local && delegate?.canPerform(.refresh) == true)
         return gridItem
+    }
+
+    func collectionView(_ collectionView: NSCollectionView, didEndDisplaying item: NSCollectionViewItem,
+                        forRepresentedObjectAt indexPath: IndexPath) {
+        (item as? FileGridItem)?.cancelIconLoad()
     }
 
     func collectionView(_ collectionView: NSCollectionView, didSelectItemsAt indexPaths: Set<IndexPath>) {

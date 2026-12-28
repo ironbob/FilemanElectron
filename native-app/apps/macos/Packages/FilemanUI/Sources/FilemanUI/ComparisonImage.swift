@@ -280,7 +280,7 @@ private struct PictureSurface: NSViewRepresentable {
             case .difference: if let mask = state.mask { paint(mask.image,combined:true) }
             }
             if state.layout == .parallel || state.layout == .slide {
-                NSColor.controlAccentColor.setFill()
+                FilemanTheme.current.accent.setFill()
                 NSRect(x:state.layout == .parallel ? w : w*state.position,y:0,width:1,height:bounds.height).fill()
             }
         }

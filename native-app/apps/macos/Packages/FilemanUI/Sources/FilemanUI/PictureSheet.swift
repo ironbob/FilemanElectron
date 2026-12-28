@@ -185,6 +185,7 @@ struct PictureSheet: View {
             }.padding(14)
         }
         .frame(width: 504, height: settings.preview == nil ? 500 : 560)
+        .themePanel()
         .background(.regularMaterial)
         .task { await settings.capture() }
         .task(id: choice) { await settings.estimate() }

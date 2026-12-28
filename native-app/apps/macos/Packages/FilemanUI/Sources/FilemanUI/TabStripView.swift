@@ -72,6 +72,8 @@ final class TabChipView: NSView {
             closeButton.heightAnchor.constraint(equalToConstant: 14)
         ])
         refreshAppearance()
+        NotificationCenter.default.addObserver(self, selector: #selector(refreshAppearance),
+                                               name: .filemanAppearanceDidChange, object: nil)
     }
 
     required init?(coder: NSCoder) {
@@ -131,9 +133,11 @@ final class TabChipView: NSView {
         refreshAppearance()
     }
 
-    private func refreshAppearance() {
+    @objc private func refreshAppearance() {
         titleField.font = .systemFont(ofSize: 12, weight: isActive ? .semibold : .regular)
-        titleField.textColor = isActive ? .labelColor : .secondaryLabelColor
+        let theme = FilemanTheme.current
+        titleField.textColor = isActive ? (theme.themed ? .white : .labelColor) : theme.secondary
+        closeButton.contentTintColor = isActive && theme.themed ? .white : theme.secondary
         closeButton.isHidden = !isActive && !hovered
         needsDisplay = true
     }
@@ -142,6 +146,10 @@ final class TabChipView: NSView {
         super.draw(dirtyRect)
         let windowActive = window?.isKeyWindow ?? true
         let fill: NSColor?
+        if isActive && FilemanTheme.current.themed {
+            FilemanTheme.current.drawSelection(bounds, active: true)
+            return
+        }
         if isActive {
             fill = windowActive ? NSColor.controlAccentColor.withAlphaComponent(0.16) : NSColor.unemphasizedSelectedContentBackgroundColor
         } else if hovered {
@@ -256,6 +264,8 @@ final class TabStripView: NSVisualEffectView, NSDraggingSource {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         translatesAutoresizingMaskIntoConstraints = false
+        NotificationCenter.default.addObserver(self, selector: #selector(updateStripTheme),
+                                               name: .filemanAppearanceDidChange, object: nil)
         material = .headerView
         blendingMode = .withinWindow
         state = .followsWindowActiveState
@@ -339,7 +349,25 @@ final class TabStripView: NSVisualEffectView, NSDraggingSource {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        updateStripTheme()
+    }
+
+    @objc private func updateStripTheme() {
+        let theme = FilemanTheme.current
+        for button in [history, overview, addButton] {
+            button.contentTintColor = theme.themed ? theme.accent : .secondaryLabelColor
+        }
         separator.layer?.backgroundColor = NSColor.separatorColor.cgColor
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        let theme = FilemanTheme.current
+        if theme.themed {
+            theme.chrome.setFill()
+            dirtyRect.fill()
+        }
     }
 
     override func layout() {
@@ -489,7 +517,7 @@ final class TabStripView: NSVisualEffectView, NSDraggingSource {
         let slot = insertionSlot(at: cursor)
         let x = slot == chips.count ? convert(last.bounds, from: last).maxX + 2
                                     : convert(chips[slot].bounds, from: chips[slot]).minX - 2
-        marker.layer?.backgroundColor = NSColor.controlAccentColor.cgColor
+        marker.layer?.backgroundColor = FilemanTheme.current.accent.cgColor
         marker.frame = NSRect(x: x - 1, y: 3, width: 2, height: bounds.height - 6)
         marker.isHidden = false
         return .move
@@ -559,14 +587,14 @@ private struct TabBrowser: View {
                                                 .lineLimit(1).truncationMode(.middle)
                                         }
                                         Spacer()
-                                        if row.id == active { Image(systemName: "checkmark").foregroundStyle(Color.accentColor) }
+                                        if row.id == active { Image(systemName: "checkmark").foregroundStyle(Color(nsColor: FilemanTheme.current.accent)) }
                                     }.contentShape(Rectangle())
                                 }.buttonStyle(.plain).help(row.detail)
                                 if !recent && rows.count > 1 {
                                     Button { action(.close(row.id)) } label: { Image(systemName: "xmark") }
                                         .buttonStyle(.borderless).help(L10n.t("tabs.menu.close"))
                                 }
-                            }.padding(7).background(row.id == active ? Color.accentColor.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                            }.padding(7).background(row.id == active ? Color(nsColor: FilemanTheme.current.accent).opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 6))
                         }
                     }
                 }

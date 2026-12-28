@@ -4,6 +4,7 @@ import SwiftUI
 
 struct InspectorView: View {
     @ObservedObject var taskCenter: TaskCenter
+    @ObservedObject private var appearance = AppearanceManager.shared
     let locate: (ToolFile, Bool) -> Void
     @ObservedObject private var languageStore = LanguageStore.shared
 
@@ -31,15 +32,20 @@ struct InspectorView: View {
             .scrollIndicators(.automatic)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .tint(Color(nsColor: appearance.theme.accent))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(L10n.t("tasks.drawer.title"))
     }
 
     private var header: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
+            if appearance.theme.illustrated, let crest = ThemeAssets.shared.symbol(.crest) {
+                Image(nsImage: crest).resizable().frame(width: 32, height: 32)
+                    .alignmentGuide(.firstTextBaseline) { $0.height * 0.68 }.accessibilityHidden(true)
+            }
             Text(L10n.t("tasks.drawer.title"))
                 .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(.primary)
+                .foregroundStyle(Color(nsColor: appearance.theme.accent))
             Spacer()
             if taskCenter.canManage {
                 Button { taskCenter.toggleQueue() } label: {
@@ -129,6 +135,7 @@ struct InspectorView: View {
 private struct ActiveTaskRow: View {
     let task: FileTaskSnapshot
     let history: [Double]
+    @ObservedObject private var appearance = AppearanceManager.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
@@ -159,10 +166,7 @@ private struct ActiveTaskRow: View {
             }
 
             if task.status == .running {
-                ProgressView(value: task.progress.fraction)
-                    .progressViewStyle(.linear)
-                    .tint(.accentColor)
-                    .controlSize(.small)
+                TransferMeter(value: task.progress.fraction, theme: appearance.theme)
                     .accessibilityLabel(title)
                     .accessibilityValue(Format.percent(task.progress.fraction))
 
@@ -172,12 +176,14 @@ private struct ActiveTaskRow: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                     Spacer(minLength: 4)
-                    if task.progress.currentPercent == nil {
-                        Sparkline(values: history)
-                            .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
-                            .frame(width: 48, height: 14)
-                            .accessibilityHidden(true)
-                    }
+                }
+                if task.progress.currentPercent == nil, history.count > 1 {
+                    Sparkline(values: history)
+                        .stroke(Color(nsColor: appearance.theme.accent),
+                                style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+                        .frame(height: appearance.theme.themed ? 32 : 14)
+                        .background(Color(nsColor: appearance.theme.accent).opacity(0.05))
+                        .accessibilityHidden(true)
                 }
                 Text(L10n.t("tasks.line.items", [
                     "done": "\(task.progress.currentFileIndex)",
@@ -250,16 +256,74 @@ private struct ActiveTaskRow: View {
         }
     }
 
-    private var iconTile: some View {
-        RoundedRectangle(cornerRadius: 7, style: .continuous)
-            .fill(Color.accentColor.opacity(0.14))
-            .frame(width: 28, height: 28)
-            .overlay {
-                Image(systemName: TaskIcon.symbol(for: task.opType))
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Color.accentColor)
+    private var iconTile: some View { TaskBadge(type: task.opType) }
+}
+
+private struct TaskBadge: View {
+    let type: FileOperationType
+    @ObservedObject private var appearance = AppearanceManager.shared
+
+    private var kind: ThemeFile? {
+        switch type {
+        case .copy: .copy
+        case .archive: .archive
+        case .recycle, .delete: .trash
+        case .imageConvert: .image
+        case .videoConvert: .video
+        case .mkdir: .folder
+        case .touch: .document
+        case .appInstall: .download
+        default: nil
+        }
+    }
+
+    var body: some View {
+        let tint = Color(nsColor: appearance.theme.accent)
+        Group {
+            if let kind, let icon = ThemeAssets.shared.file(kind) {
+                Image(nsImage: icon).resizable()
+            } else {
+                RoundedRectangle(cornerRadius: appearance.theme.radius).fill(tint.opacity(0.14))
+                    .overlay { Image(systemName: TaskIcon.symbol(for: type)).foregroundStyle(tint) }
             }
-            .accessibilityHidden(true)
+        }.frame(width: 30, height: 30).accessibilityHidden(true)
+    }
+}
+
+private struct TransferMeter: View {
+    let value: Double
+    let theme: FilemanTheme
+
+    var body: some View {
+        if theme.themed {
+            GeometryReader { proxy in
+                let width = proxy.size.width * min(1, max(0, value))
+                let tint = Color(nsColor: theme.accent)
+                let end = Color(nsColor: theme.end)
+                ZStack(alignment: .leading) {
+                    Capsule().fill(tint.opacity(0.15))
+                    if theme.mode == .mech {
+                        Canvas { context, size in
+                            for x in stride(from: CGFloat.zero, to: width, by: 10) {
+                                let bar = CGRect(x: x, y: 0, width: min(8, width - x), height: size.height)
+                                context.fill(Path(bar), with: .color(tint))
+                            }
+                        }
+                    } else {
+                        Capsule().fill(LinearGradient(colors: [tint, end], startPoint: .leading, endPoint: .trailing))
+                            .frame(width: width)
+                    }
+                }.frame(height: 7)
+                .overlay(alignment: .leading) {
+                    if theme.illustrated, let image = ThemeAssets.shared.symbol(.crest) {
+                        Image(nsImage: image).resizable().frame(width: 26, height: 26)
+                            .offset(x: width - 13)
+                    }
+                }.position(x: proxy.size.width / 2, y: proxy.size.height / 2)
+            }.frame(height: theme.illustrated ? 16 : 8)
+        } else {
+            ProgressView(value: value).progressViewStyle(.linear).controlSize(.small)
+        }
     }
 }
 
@@ -268,15 +332,7 @@ private struct CompletedTaskRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(Color(nsColor: .quaternaryLabelColor).opacity(0.35))
-                .frame(width: 28, height: 28)
-                .overlay {
-                    Image(systemName: TaskIcon.symbol(for: task.opType))
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.secondary)
-                }
-                .accessibilityHidden(true)
+            TaskBadge(type: task.opType)
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
                     .font(.system(size: 12.5, weight: .regular))
@@ -407,7 +463,17 @@ public final class InspectorViewController: NSViewController {
                 workspace.revealToolFile(file)
             }
         })
-        hosting.autoresizingMask = [.width, .height]
-        view = hosting
+        let root = ThemeSurface(.inspector)
+        hosting.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(hosting)
+        let top = hosting.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor)
+        root.inset = top
+        NSLayoutConstraint.activate([
+            top,
+            hosting.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            hosting.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            hosting.bottomAnchor.constraint(equalTo: root.bottomAnchor)
+        ])
+        view = root
     }
 }

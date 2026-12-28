@@ -182,6 +182,7 @@ private struct DeviceEditor: View {
         }
         .disabled(busy)
         .frame(width: 790, height: 556)
+        .themePanel()
         .task {
             perform {
                 try await refresh(notify: false)

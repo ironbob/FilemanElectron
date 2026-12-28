@@ -31,7 +31,7 @@ private func packed(_ records: Data...) -> Data {
 }
 
 @Test func indexedDirectoryPreservesMetadataAndIdentity() throws {
-    let data = packed(record("a.TXT", 0, tags: [0, 2, 6]), record("23 🏔️", 1),
+    let data = packed(record("a.TXT", 0, tags: [0, 2, 6, 7]), record("23 🏔️", 1),
                       record("别名", 2, target: "../资料"), record(".hidden", 0))
     let listing = try PackedDirectory.decode(data, directory: "/本地")
     let rows = listing.entries
@@ -47,7 +47,7 @@ private func packed(_ records: Data...) -> Data {
     #expect(first.mode == 0o755)
     #expect(first.modifiedTime.timeIntervalSince1970 == -123)
     #expect(first.createdTime?.timeIntervalSince1970 == 321)
-    #expect(first.colorTags == [.red, .yellow, .gray])
+    #expect(first.colorTags == [.red, .yellow, .gray, .teal])
     #expect(rows == DirectoryRows(Array(rows)))
     #expect(rows == (try PackedDirectory.decode(data, directory: "/本地/")).entries)
     #expect(rows != (try PackedDirectory.decode(data, directory: "/其他")).entries)
@@ -61,7 +61,7 @@ private func packed(_ records: Data...) -> Data {
     badName[32] = 0xff
     var badLink = record("sym", 2, target: "abc")
     badLink[badLink.count - 1] = 0xff
-    for invalid in [record("x", 8), record("x", 0, tags: [7]), record(".", 1), record("..", 1),
+    for invalid in [record("x", 8), record("x", 0, tags: [8]), record(".", 1), record("..", 1),
                     record("a\0b", 1), record("sym", 2, target: "a\0b"), badName, badLink] {
         #expect(throws: CoreError.self) {
             try PackedDirectory.decode(packed(record("first", 0), invalid), directory: "/")

@@ -148,6 +148,6 @@ struct ComparisonFilterEditor: View {
                 }.keyboardShortcut(.defaultAction).disabled(!fields.valid)
             }
         }.textFieldStyle(.roundedBorder).padding(18).frame(width: 438)
-            .background(Color(nsColor: .windowBackgroundColor))
+            .themePanel()
     }
 }

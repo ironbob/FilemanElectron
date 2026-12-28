@@ -56,7 +56,7 @@ struct ContentSearchView: View {
                 }
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(nsColor: .windowBackgroundColor)).onAppear { focused = true }
+            .themePanel().onAppear { focused = true }
     }
 
     private var status: String {
@@ -100,6 +100,7 @@ struct ContentSearchView: View {
 }
 
 private struct SearchText: NSViewRepresentable {
+    @ObservedObject private var appearance = AppearanceManager.shared
     let value: SearchContext
 
     func makeNSView(context: Context) -> NSScrollView {
@@ -116,6 +117,11 @@ private struct SearchText: NSViewRepresentable {
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let text = scroll.documentView as? NSTextView else { return }
+        let theme = appearance.theme
+        text.backgroundColor = theme.surface
+        text.textColor = theme.themed ? theme.ink : .textColor
+        text.selectedTextAttributes = [.backgroundColor: theme.themed ? theme.selection : NSColor.selectedTextBackgroundColor,
+                                       .foregroundColor: theme.themed ? NSColor.white : NSColor.selectedTextColor]
         if text.string == value.text && text.selectedRange() == value.selection { return }
         if text.string != value.text { text.string = value.text }
         text.setSelectedRange(value.selection)
@@ -125,6 +131,7 @@ private struct SearchText: NSViewRepresentable {
 }
 
 private struct SearchResults: NSViewRepresentable {
+    @ObservedObject private var appearance = AppearanceManager.shared
     let model: ContentSearchModel
     let paths: [String]
     let groups: [String: [ContentHit]]
@@ -151,6 +158,7 @@ private struct SearchResults: NSViewRepresentable {
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let table = scroll.documentView as? NSTableView else { return }
+        appearance.theme.styleTable(table)
         context.coordinator.bind(table, paths, groups)
     }
 
@@ -182,6 +190,10 @@ private struct SearchResults: NSViewRepresentable {
         @objc func choose(_ table: NSTableView) {
             let index = table.clickedRow >= 0 ? table.clickedRow : table.selectedRow
             if rows.indices.contains(index), let hit = rows[index].hit { model.show(hit) }
+        }
+
+        func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+            ThemeRowView()
         }
 
         func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {

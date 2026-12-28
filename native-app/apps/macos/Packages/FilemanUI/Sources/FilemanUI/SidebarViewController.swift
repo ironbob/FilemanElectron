@@ -46,7 +46,7 @@ final class SidebarCellView: NSTableCellView {
 
         titleField.translatesAutoresizingMaskIntoConstraints = false
         titleField.font = .systemFont(ofSize: 13)
-        titleField.textColor = .labelColor
+        titleField.textColor = FilemanTheme.current.ink
         titleField.lineBreakMode = .byTruncatingTail
         titleField.maximumNumberOfLines = 1
 
@@ -97,11 +97,21 @@ final class SidebarCellView: NSTableCellView {
         updateStatusDotColor()
     }
 
+    override var backgroundStyle: NSView.BackgroundStyle {
+        didSet { refreshTextColor() }
+    }
+
+    private func refreshTextColor() {
+        let selected = backgroundStyle == .emphasized
+        titleField.textColor = selected ? .alternateSelectedControlTextColor : FilemanTheme.current.ink
+        badgeField.textColor = selected ? .alternateSelectedControlTextColor : FilemanTheme.current.secondary
+    }
+
     private var dotColor: NSColor = .tertiaryLabelColor
 
     func configure(entry: SidebarEntry) {
         titleField.stringValue = entry.titleKey.map { L10n.t($0) } ?? entry.title ?? ""
-        titleField.textColor = .labelColor
+        refreshTextColor()
         titleField.toolTip = entry.path
         iconView.image = Self.icon(for: entry)
 
@@ -151,9 +161,18 @@ final class SidebarCellView: NSTableCellView {
             case "fav.stress": symbol = "speedometer"
             default: symbol = "folder"
             }
-            return Symbol.image(symbol, pointSize: 14, description: entry.title)
+            let kind: ThemeSymbol = switch symbol {
+            case "person.crop.circle": .home
+            case "desktopcomputer": .desktop
+            case "arrow.down.circle": .download
+            case "doc.text": .doc
+            case "photo.on.rectangle": .image
+            case "film": .film
+            default: .folder
+            }
+            return ThemeAssets.shared.symbol(kind) ?? Symbol.image(symbol, pointSize: 14, description: entry.title)
         case .volume:
-            return Symbol.image(entry.id == "loc.studio" ? "externaldrive" : "internaldrive", pointSize: 14)
+            return ThemeAssets.shared.symbol(.drive) ?? Symbol.image(entry.id == "loc.studio" ? "externaldrive" : "internaldrive", pointSize: 14)
         case .device:
             let symbol: String
             switch entry.deviceType ?? .local {
@@ -165,18 +184,29 @@ final class SidebarCellView: NSTableCellView {
             case .ohos: symbol = "smartphone"
             case .ios: symbol = "iphone"
             }
-            return Symbol.image(symbol, pointSize: 14)
+            let kind: ThemeSymbol = switch entry.deviceType ?? .local {
+            case .webdav: .cloud
+            case .android, .ohos, .ios: .phone
+            case .local: .desktop
+            default: .nas
+            }
+            return ThemeAssets.shared.symbol(kind) ?? Symbol.image(symbol, pointSize: 14)
         }
     }
 }
 
 @MainActor
 final class SidebarGroupCellView: NSTableCellView {
+    private let crest = NSImageView()
+    private lazy var crestWidth = crest.widthAnchor.constraint(equalToConstant: 0)
     private let titleField = NSTextField(labelWithString: "")
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         identifier = NSUserInterfaceItemIdentifier("SidebarGroupCell")
+        crest.translatesAutoresizingMaskIntoConstraints = false
+        crest.imageScaling = .scaleProportionallyUpOrDown
+        addSubview(crest)
         titleField.translatesAutoresizingMaskIntoConstraints = false
         titleField.font = .systemFont(ofSize: 11, weight: .semibold)
         titleField.textColor = .secondaryLabelColor
@@ -184,7 +214,10 @@ final class SidebarGroupCellView: NSTableCellView {
         addSubview(titleField)
         self.textField = titleField
         NSLayoutConstraint.activate([
-            titleField.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+            crest.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
+            crest.centerYAnchor.constraint(equalTo: centerYAnchor),
+            crest.heightAnchor.constraint(equalToConstant: 20), crestWidth,
+            titleField.leadingAnchor.constraint(equalTo: crest.trailingAnchor, constant: 2),
             titleField.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -8),
             titleField.centerYAnchor.constraint(equalTo: centerYAnchor)
         ])
@@ -195,7 +228,10 @@ final class SidebarGroupCellView: NSTableCellView {
     }
 
     func configure(title: String) {
+        crest.image = FilemanTheme.current.illustrated ? ThemeAssets.shared.symbol(.crest) : nil
+        crestWidth.constant = crest.image == nil ? 0 : 24
         titleField.stringValue = title
+        titleField.textColor = FilemanTheme.current.themed ? FilemanTheme.current.accent : .secondaryLabelColor
         setAccessibilityLabel(title)
     }
 }
@@ -213,7 +249,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
     private var isProgrammaticSelection = false
 
     override func loadView() {
-        let root = NSView()
+        let root = ThemeSurface(.sidebar)
         root.wantsLayer = true
         view = root
 
@@ -232,7 +268,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         outlineView.addTableColumn(column)
         outlineView.outlineTableColumn = column
         outlineColumn = column
-        outlineView.style = .sourceList
+        outlineView.style = FilemanTheme.current.themed ? .fullWidth : .sourceList
         outlineView.headerView = nil
         outlineView.backgroundColor = .clear
         outlineView.rowHeight = 26
@@ -254,13 +290,29 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
 
         scrollView.documentView = outlineView
         root.addSubview(scrollView)
+        let bottom = scrollView.bottomAnchor.constraint(equalTo: root.bottomAnchor)
+        root.inset = bottom
         NSLayoutConstraint.activate([
             scrollView.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             scrollView.topAnchor.constraint(equalTo: root.topAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            bottom,
             outlineView.widthAnchor.constraint(equalTo: scrollView.widthAnchor)
         ])
+    }
+
+    func applyTheme() {
+        let selected = outlineView.selectedRowIndexes
+        isProgrammaticSelection = true
+        defer { isProgrammaticSelection = false }
+        outlineView.style = FilemanTheme.current.themed ? .fullWidth : .sourceList
+        outlineView.backgroundColor = .clear
+        outlineView.reloadData()
+        outlineView.selectRowIndexes(selected, byExtendingSelection: false)
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {
+        ThemeRowView()
     }
 
     override func viewDidLayout() {

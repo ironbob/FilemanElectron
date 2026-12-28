@@ -702,7 +702,12 @@
 
   "native.settings.tabs": { "zh-Hans": "标签栏", "en": "Tab Bar" },
   "native.settings.alwaysShowTabs": { "zh-Hans": "始终显示标签栏", "en": "Always Show Tab Bar" },
-  "native.settings.accentHint": { "zh-Hans": "强调色与深浅色跟随系统设置", "en": "Accent color and appearance follow System Settings" },
+  "native.theme.light": { "zh-Hans": "晴湾 · 浅色", "en": "Sunny Bay · Light" },
+  "native.theme.dark": { "zh-Hans": "深潮 · 深色", "en": "Deep Tide · Dark" },
+  "native.theme.magic": { "zh-Hans": "星愿邮局", "en": "Starlight Post" },
+  "native.theme.mech": { "zh-Hans": "零号机库", "en": "Hangar Zero" },
+  "native.theme.fox": { "zh-Hans": "月下稻荷", "en": "Moonlit Inari" },
+  "native.settings.accentHint": { "zh-Hans": "主题会应用到所有窗口，保留文件缩略图的原色。", "en": "Themes apply across windows. File thumbnails keep their original colors." },
   "native.settings.languageNote": { "zh-Hans": "切换语言后界面立即更新", "en": "The interface updates immediately after switching language" },
   "native.settings.about": { "zh-Hans": "Fileman Native", "en": "Fileman Native" },
 

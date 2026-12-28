@@ -98,9 +98,9 @@ final class FilePathControl: NSPathControl {
         super.draw(dirtyRect)
         guard !highlight.isEmpty else { return }
         let shape = NSBezierPath(roundedRect: highlight.insetBy(dx: 1, dy: 1), xRadius: 4, yRadius: 4)
-        NSColor.controlAccentColor.withAlphaComponent(0.16).setFill()
+        FilemanTheme.current.accent.withAlphaComponent(0.16).setFill()
         shape.fill()
-        NSColor.controlAccentColor.setStroke()
+        FilemanTheme.current.accent.setStroke()
         shape.stroke()
     }
 

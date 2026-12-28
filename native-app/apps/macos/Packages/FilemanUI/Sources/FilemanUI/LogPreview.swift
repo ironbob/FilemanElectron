@@ -67,7 +67,7 @@ private struct LogContent: View {
             Divider()
             status.padding(.horizontal, 12).frame(height: 31)
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .themePanel()
         .sheet(isPresented: $model.editor) {
             LogSchemeEditor(model: model)
         }

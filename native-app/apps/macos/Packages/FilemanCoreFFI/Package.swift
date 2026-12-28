@@ -20,6 +20,7 @@ let package = Package(
         .target(
             name: "FilemanCoreFFI",
             dependencies: ["FilemanRust"],
+            resources: [.copy("Samples")],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
         .testTarget(name: "FilemanCoreFFITests", dependencies: ["FilemanCoreFFI"]),

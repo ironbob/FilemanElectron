@@ -176,5 +176,6 @@ private struct NameSearchView: View {
                 Text(model.message).foregroundStyle(.secondary)
             }
         }.padding().onAppear { editing = true }
+        .themePanel()
     }
 }

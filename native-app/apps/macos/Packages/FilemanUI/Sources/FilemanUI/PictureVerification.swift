@@ -203,6 +203,12 @@ extension LiveWorkspaceVerification {
         for format in [PictureFormat.jpg, .png, .webp, .heic] {
             let options = PictureExport(format: format)
             let data = try options.encode(source, draft: draft)
+            let fixture = url.deletingLastPathComponent().appending(path: "thumbnail.\(format.rawValue)")
+            try data.write(to: fixture, options: .withoutOverwriting)
+            defer { try? FileManager.default.removeItem(at: fixture) }
+            let handle = PreviewFileHandle(localPath: fixture, isTempCache: false, size: UInt64(data.count))
+            guard let thumb = await handle.thumbnail(movie: false), thumb.width == 208, abs(thumb.height - 125) <= 1
+            else { throw Failure("Photo thumbnail \(format)") }
             let decoded = try CompareBitmap(data: data)
             guard decoded.width == 360, decoded.height == 216 else { throw Failure("Export size \(format)") }
             let p = (4 * 360 + 4) * 4

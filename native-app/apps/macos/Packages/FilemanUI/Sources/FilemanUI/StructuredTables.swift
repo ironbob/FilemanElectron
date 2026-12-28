@@ -31,6 +31,7 @@ private func label(_ table: NSTableView, text: String, key: Bool = false) -> NST
 }
 
 struct CSVTable: NSViewRepresentable {
+    @ObservedObject private var appearance = AppearanceManager.shared
     let document: StructuredFile
     func makeCoordinator() -> Coordinator { Coordinator(document) }
     func makeNSView(context: Context) -> NSScrollView {
@@ -49,7 +50,9 @@ struct CSVTable: NSViewRepresentable {
         table.delegate = context.coordinator
         return scroll
     }
-    func updateNSView(_ view: NSScrollView, context: Context) {}
+    func updateNSView(_ view: NSScrollView, context: Context) {
+        if let table = view.documentView as? NSTableView { appearance.theme.styleTable(table, striped: true) }
+    }
 
     @MainActor final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         let document: StructuredFile
@@ -82,6 +85,10 @@ struct CSVTable: NSViewRepresentable {
             }
         }
 
+        func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+            ThemeRowView()
+        }
+
         func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
             guard let column = tableColumn.flatMap({ Int($0.identifier.rawValue) }), order.indices.contains(row) else { return nil }
             let cells = document.rows[order[row]]
@@ -91,6 +98,7 @@ struct CSVTable: NSViewRepresentable {
 }
 
 struct JSONOutline: NSViewRepresentable {
+    @ObservedObject private var appearance = AppearanceManager.shared
     let document: StructuredFile
     func makeCoordinator() -> Coordinator { Coordinator(document) }
     func makeNSView(context: Context) -> NSScrollView {
@@ -110,7 +118,9 @@ struct JSONOutline: NSViewRepresentable {
         table.delegate = context.coordinator
         return scroll
     }
-    func updateNSView(_ view: NSScrollView, context: Context) {}
+    func updateNSView(_ view: NSScrollView, context: Context) {
+        if let table = view.documentView as? NSTableView { appearance.theme.styleTable(table, striped: true) }
+    }
 
     final class Node: NSObject {
         let keys: [String]
@@ -151,6 +161,10 @@ struct JSONOutline: NSViewRepresentable {
             }
             parent.children = items
             return items
+        }
+
+        func outlineView(_ outlineView: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {
+            ThemeRowView()
         }
 
         func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {

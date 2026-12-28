@@ -61,7 +61,7 @@ final class DocumentPreview: NSView, NSTextFieldDelegate {
             button("minus.magnifyingglass", "smaller", #selector(smaller))
             button("plus.magnifyingglass", "larger", #selector(larger))
             button("arrow.up.left.and.arrow.down.right", "fit", #selector(fit))
-            button("rotate.right", "rotate", #selector(rotate))
+            button("rotate.right", "rotate", #selector(rotatePage))
             NotificationCenter.default.addObserver(self, selector: #selector(changedPage),
                 name: .PDFViewPageChanged, object: viewer)
             if let document = PDFDocument(url: url) {
@@ -151,7 +151,7 @@ final class DocumentPreview: NSView, NSTextFieldDelegate {
     @objc private func smaller() { pdf?.zoomOut(nil) }
     @objc private func larger() { pdf?.zoomIn(nil) }
     @objc private func fit() { pdf?.autoScales = true }
-    @objc private func rotate() {
+    @objc private func rotatePage() {
         guard let current = pdf?.currentPage else { return }
         current.rotation = (current.rotation + 90) % 360
         pdf?.layoutDocumentView()

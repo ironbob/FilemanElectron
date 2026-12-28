@@ -23365,13 +23365,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "强调色与深浅色跟随系统设置"
+            "value": "主题会应用到所有窗口，保留文件缩略图的原色。"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Accent color and appearance follow System Settings"
+            "value": "Themes apply across windows. File thumbnails keep their original colors."
           }
         }
       }
@@ -24851,6 +24851,91 @@
           "stringUnit": {
             "state": "translated",
             "value": "Wait for the operations to finish or cancel the remaining tasks in the task list before quitting."
+          }
+        }
+      }
+    },
+    "native.theme.dark": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "深潮 · 深色"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deep Tide · Dark"
+          }
+        }
+      }
+    },
+    "native.theme.fox": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "月下稻荷"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moonlit Inari"
+          }
+        }
+      }
+    },
+    "native.theme.light": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "晴湾 · 浅色"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sunny Bay · Light"
+          }
+        }
+      }
+    },
+    "native.theme.magic": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "星愿邮局"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starlight Post"
+          }
+        }
+      }
+    },
+    "native.theme.mech": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "零号机库"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hangar Zero"
           }
         }
       }

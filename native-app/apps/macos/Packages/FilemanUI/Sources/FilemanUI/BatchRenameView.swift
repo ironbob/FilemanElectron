@@ -109,6 +109,7 @@ private struct BatchRenameView: View {
             }
         }
         .padding(20).frame(width: 590, height: 412)
+        .themePanel()
         .task(id: rule) {
             let input = rule
             checked = nil

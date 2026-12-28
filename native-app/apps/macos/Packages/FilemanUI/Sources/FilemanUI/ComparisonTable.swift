@@ -3,6 +3,7 @@ import FilemanCoreFFI
 import SwiftUI
 
 struct ComparisonTable: NSViewRepresentable {
+    @ObservedObject private var appearance = AppearanceManager.shared
     let model: ComparisonModel
     let revision: Int
     let selection: Set<UUID>
@@ -46,6 +47,7 @@ struct ComparisonTable: NSViewRepresentable {
     func updateNSView(_ view: NSScrollView, context: Context) {
         let coordinator = context.coordinator
         guard let table = coordinator.table else { return }
+        appearance.theme.styleTable(table, striped: true)
         coordinator.updating = true
         defer { coordinator.updating = false }
         if coordinator.revision != revision {
@@ -119,6 +121,10 @@ struct ComparisonTable: NSViewRepresentable {
                                                  modifiedTime:(try? Date(item.modified,strategy:.iso8601)) ?? .distantPast))
             }
         }
+        func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+            ThemeRowView()
+        }
+
         func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
             guard let column, rows.indices.contains(row) else { return nil }
             let node = rows[row]
