@@ -71,7 +71,9 @@ impl FileToolRun {
             }
             let mut sources = Vec::new();
             for file in &files {
-                let io = reader(&state, file)?;
+                // AFC supports bounded sequential reads for hashing. Content search still
+                // uses reader(), which has its own backend capability requirements.
+                let io = remote_ops::endpoint(&state, &file.device_id, &file.path, false)?;
                 let entry = remote_ops::required(io.as_ref(), &file.path).await?;
                 if entry.kind != FileKind::File {
                     return Err(CoreError::UnsupportedCapability {

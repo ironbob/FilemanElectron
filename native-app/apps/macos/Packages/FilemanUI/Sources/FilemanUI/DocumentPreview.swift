@@ -1,6 +1,7 @@
 import AppKit
 import FilemanCoreFFI
 import PDFKit
+import SwiftUI
 
 @MainActor
 final class DocumentPreview: NSView, NSTextFieldDelegate {
@@ -15,6 +16,9 @@ final class DocumentPreview: NSView, NSTextFieldDelegate {
     private var source: String?
     private var reader: Task<Void, Never>?
     private var showingSource = false
+    private var sourceView: NSView?
+    private var searchControls = [NSView]()
+    var closePreview: (() -> Void)?
     private var match: PDFSelection?
     private var query = ""
 
@@ -118,9 +122,11 @@ final class DocumentPreview: NSView, NSTextFieldDelegate {
         search.sendsSearchStringImmediately = false
         search.sendsWholeSearchString = true
         search.widthAnchor.constraint(equalToConstant: 150).isActive = true
+        let firstSearchControl = toolbar.arrangedSubviews.count
         toolbar.addArrangedSubview(search)
         button("chevron.up", "previousMatch", #selector(findPrevious))
         button("chevron.down", "nextMatch", #selector(findNext))
+        searchControls = Array(toolbar.arrangedSubviews.dropFirst(firstSearchControl))
     }
 
     required init?(coder: NSCoder) { nil }
@@ -145,7 +151,10 @@ final class DocumentPreview: NSView, NSTextFieldDelegate {
         NotificationCenter.default.removeObserver(self)
         pdf?.document = nil
     }
-    func focusSearch() { window?.makeFirstResponder(search) }
+    func focusSearch() {
+        if let sourceView { SourceEditor.find(in: sourceView) }
+        else { window?.makeFirstResponder(search) }
+    }
     @objc private func previousPage() { pdf?.goToPreviousPage(nil) }
     @objc private func nextPage() { pdf?.goToNextPage(nil) }
     @objc private func smaller() { pdf?.zoomOut(nil) }
@@ -211,8 +220,16 @@ final class DocumentPreview: NSView, NSTextFieldDelegate {
 
     @objc private func toggleSource() { showingSource.toggle(); render() }
 
+    private func hideSourceView() {
+        sourceView?.removeFromSuperview()
+        sourceView = nil
+        text?.enclosingScrollView?.isHidden = false
+        searchControls.forEach { $0.isHidden = false }
+    }
+
     private func render() {
         guard let source, let text else { return }
+        hideSourceView()
         let raw = showingSource || source.utf8.count > 512 * 1024
         status.stringValue = raw ? L10n.t("native.doc.plain") : "Markdown"
         let body = NSMutableAttributedString(string: "")
@@ -255,5 +272,17 @@ final class DocumentPreview: NSView, NSTextFieldDelegate {
         }
         text.textStorage?.setAttributedString(body)
         text.scrollToBeginningOfDocument(nil)
+        if showingSource {
+            searchControls.forEach { $0.isHidden = true }
+            text.enclosingScrollView?.isHidden = true
+            let preview = SourceReader(name: "source.md", input: .content(source), close: { [weak self] in
+                self?.closePreview?()
+            }) {
+                ProgressView().task { [weak self] in self?.hideSourceView() }
+            }
+            let hosting = NSHostingView(rootView: preview)
+            sourceView = hosting
+            attach(hosting)
+        }
     }
 }

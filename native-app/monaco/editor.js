@@ -55,6 +55,7 @@ const toggles = { wrap: true, numbers: true, minimap: false }
 let fontSize = 13
 let editor, model, diffEditor, originalModel, original, initialVersion
 let dirty = false
+let reading = false
 
 function updateHistory() {
   element('undo').disabled = locked || !!diffEditor || !model.canUndo()
@@ -108,6 +109,10 @@ function showDiff(visible) {
       diffWordWrap: toggles.wrap ? 'on' : 'off'
     })
     diffEditor.setModel({ original: originalModel, modified: model })
+    diffEditor.getModifiedEditor().onDidChangeCursorSelection(({ selection }) => {
+      element('exportSelection').disabled = selection.isEmpty()
+    })
+    element('exportSelection').disabled = true
     diffEditor.getModifiedEditor().focus()
   } else {
     diffEditor?.setModel(null)
@@ -115,6 +120,7 @@ function showDiff(visible) {
     diffEditor?.dispose()
     originalModel = diffEditor = null
     element('changes').hidden = true
+    element('exportSelection').disabled = !editor.getSelections()?.some(range => !range.isEmpty())
   }
   element('source').hidden = visible
   element('diff').setAttribute('aria-pressed', String(visible))
@@ -128,10 +134,13 @@ function showDiff(visible) {
 
 function command(id) {
   if (locked || !editor) return
+  if (reading && ['save', 'replace', 'diff', 'undo', 'redo'].includes(id)) return
   if (id === 'diff') return showDiff(!diffEditor)
+  if (['copy', 'exportFull', 'exportSelection'].includes(id)) return send(id)
   if (id === 'save') return send('save')
   if (id === 'cancel') return send('cancel')
   if (Object.hasOwn(toggles, id)) toggles[id] = !toggles[id]
+  else if (id === 'resetSize') fontSize = 13
   else if (id === 'larger') fontSize = Math.min(32, fontSize + 1)
   else if (id === 'smaller') fontSize = Math.max(9, fontSize - 1)
   else {
@@ -148,7 +157,11 @@ function command(id) {
   active.focus()
 }
 
-function openDocument(text, name, encoding, labels) {
+function openDocument(text, name, encoding, labels, readOnly = false, location = {}) {
+  reading = readOnly
+  if (reading) {
+    for (const id of ['replace', 'diff', 'undo', 'redo']) element(id).style.display = 'none'
+  }
   if (model) throw new Error('Document already open')
   document.documentElement.lang = labels.locale
   setTheme()
@@ -177,8 +190,17 @@ function openDocument(text, name, encoding, labels) {
   }
   original = text
   model = monaco.editor.createModel(text, select.value)
+  if (location.line > 0) {
+    if (location.line > model.getLineCount()) throw new Error('Stale search result')
+    const line = model.getLineContent(location.line)
+    const column = location.column - 1
+    if (column < 0 || column + location.length > line.length ||
+        !line.slice(column, column + location.length).startsWith(location.expected)) {
+      throw new Error('Stale search result')
+    }
+  }
   initialVersion = model.getAlternativeVersionId()
-  editor = monaco.editor.create(element('source'), { ...options(), model, ariaLabel: name })
+  editor = monaco.editor.create(element('source'), { ...options(), model, ariaLabel: name, readOnly })
   model.onDidChangeContent(() => {
     queueMicrotask(() => { if (model) updateHistory() })
     const changed = model.getAlternativeVersionId() !== initialVersion
@@ -192,22 +214,84 @@ function openDocument(text, name, encoding, labels) {
     element('position').textContent = labels.line + ' ' + position.lineNumber + '   ' + labels.column + ' ' + position.column
   }
   editor.onDidChangeCursorPosition(status)
+  editor.onDidChangeCursorSelection(() => {
+    element('exportSelection').disabled = !editor.getSelections()?.some(range => !range.isEmpty())
+  })
   element('encoding').textContent = encoding + '   ·   ' + (model.getEOL() === '\r\n' ? 'CRLF' : 'LF')
   updateOptions()
   updateHistory()
   status()
-  editor.focus()
+  if (location.line > 0) {
+    const column = location.column - 1
+    editor.setSelection(new monaco.Range(location.line, column + 1, location.line, column + location.length + 1))
+    editor.revealLineInCenter(location.line)
+  }
+  if (!reading) editor.focus()
 }
 
 function lock(value) {
   locked = value
   updateHistory()
-  editor.updateOptions({ readOnly: value })
+  editor.updateOptions({ readOnly: reading || value })
   if (!value) editor.focus()
 }
 
+function openComparison(left, right, leftName, rightName) {
+  if (model) throw new Error('Document already open')
+  element('tools').style.display = 'none'
+  element('status').style.display = 'none'
+  element('source').hidden = true
+  element('changes').hidden = false
+  scheme.addEventListener('change', setTheme)
+  function create(text, name) {
+    const id = getLanguageForFile(name, name.split('.').pop().toLowerCase())
+    return monaco.editor.createModel(text, monaco.languages.getLanguages().some(l => l.id === id) ? id : 'plaintext')
+  }
+  originalModel = create(left, leftName)
+  model = create(right, rightName)
+  diffEditor = monaco.editor.createDiffEditor(element('changes'), {
+    ...options(), readOnly: true, originalEditable: false, renderSideBySide: true,
+    useInlineViewWhenSpaceIsLimited: false, ignoreTrimWhitespace: false
+  })
+  diffEditor.setModel({ original: originalModel, modified: model })
+  for (const [side, pane] of [diffEditor.getOriginalEditor(), diffEditor.getModifiedEditor()].entries()) {
+    pane.onMouseDown(e => {
+      const line = e.target.position?.lineNumber
+      if (line) send({ side, line })
+    })
+  }
+}
+
+let targetLine
+function updateComparison({ inline, wrap, whitespace, trim, context, side, line, query, palette }) {
+  setPalette(palette)
+  diffEditor.updateOptions({
+    renderSideBySide: !inline,
+    wordWrap: wrap ? 'on' : 'off',
+    diffWordWrap: wrap ? 'on' : 'off',
+    renderWhitespace: whitespace ? 'all' : 'none',
+    ignoreTrimWhitespace: trim,
+    hideUnchangedRegions: { enabled: context }
+  })
+  const target = JSON.stringify([side, line, query, inline, context])
+  if (!line || targetLine === target) return
+  targetLine = target
+  const pane = side ? diffEditor.getModifiedEditor() : diffEditor.getOriginalEditor()
+  const row = Math.min(line, pane.getModel().getLineCount())
+  const column = query ? pane.getModel().getLineContent(row).toLowerCase().indexOf(query.toLowerCase()) : -1
+  if (column >= 0) pane.setSelection(new monaco.Range(row, column + 1, row, column + 1 + query.length))
+  else pane.setPosition({ lineNumber: row, column: 1 })
+  pane.revealLineInCenter(row)
+}
+
 function dispose() {
-  if (diffEditor) showDiff(false)
+  if (diffEditor && editor) showDiff(false)
+  if (diffEditor) {
+    diffEditor.setModel(null)
+    diffEditor.dispose()
+    originalModel.dispose()
+    diffEditor = originalModel = null
+  }
   scheme.removeEventListener('change', setTheme)
   model?.dispose()
   editor?.dispose()
@@ -215,8 +299,22 @@ function dispose() {
   releaseWorkerURL()
 }
 
+let noticeTimer
 window.fileman = {
-  openDocument, setPalette, command, dispose, unlock: () => lock(false),
+  output(kind) {
+    const target = diffEditor?.getModifiedEditor() ?? editor
+    const ranges = target.getSelections()?.filter(range => !range.isEmpty()) ?? []
+    if (kind !== 'exportFull' && ranges.length) {
+      return ranges.map(range => model.getValueInRange(range)).join(model.getEOL())
+    }
+    return kind === 'exportSelection' ? '' : model.getValue()
+  },
+  notify(text) {
+    clearTimeout(noticeTimer)
+    element('notice').textContent = text
+    noticeTimer = setTimeout(() => { element('notice').textContent = '' }, 3500)
+  },
+  openDocument, openComparison, updateComparison, setPalette, command, dispose, unlock: () => lock(false),
   snapshot() {
     lock(true)
     return model.getValue(monaco.editor.EndOfLinePreference.LF)
@@ -224,7 +322,19 @@ window.fileman = {
 }
 window.addEventListener('pagehide', dispose, { once: true })
 window.addEventListener('keydown', event => {
-  if (event.isComposing || !event.metaKey) return
+  if (event.isComposing || !editor) return
+  if (event.code === 'Escape') {
+    // Give the find bar, Go to Line and other Monaco overlays the first Escape.
+    const open = [...document.querySelectorAll('.find-widget.visible, .quick-input-widget, .context-view, .suggest-widget.visible, .monaco-hover')]
+      .some(node => node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden')
+    if (open || event.defaultPrevented) return
+    if (diffEditor) showDiff(false)
+    else command('cancel')
+    event.preventDefault()
+    event.stopPropagation()
+    return
+  }
+  if (!event.metaKey) return
   const id = { KeyS: 'save', KeyW: 'cancel', KeyF: event.altKey ? 'replace' : 'find' }[event.code]
   if (!id || event.shiftKey) return
   event.preventDefault()

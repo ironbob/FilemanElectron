@@ -133,6 +133,18 @@ fn execute(state: Arc<RuntimeState>, job: Job, mut task: FileTaskSnapshot) {
         return;
     }
     if let Some(route) = job.remote {
+        if task.op_type == Op::Archive {
+            publish(&state, &task);
+            let result = tokio::runtime::Handle::current().block_on(route.archive(
+                &state,
+                &mut task,
+                job.archive_name.as_deref(),
+                job.archive_password.as_deref(),
+                &job.token,
+            ));
+            finish(&state, task, result);
+            return;
+        }
         let mut reverse = Vec::new();
         publish(&state, &task);
         let result = tokio::runtime::Handle::current().block_on(route.run(
@@ -327,7 +339,24 @@ fn finish(state: &RuntimeState, mut task: FileTaskSnapshot, result: Result<(), m
         }
     };
     if task.status == Status::Completed {
-        state.queue.retries.lock().unwrap().remove(&task.id);
+        let mut retries = state.queue.retries.lock().unwrap();
+        let repeatable = matches!(
+            task.op_type,
+            Op::Copy
+                | Op::ImageConvert
+                | Op::VideoConvert
+                | Op::Archive
+                | Op::AppInstall
+                | Op::Touch
+                | Op::Mkdir
+        );
+        if !repeatable
+            || retries
+                .get(&task.id)
+                .is_some_and(|r| r.strategy == model::ConflictStrategy::Overwrite)
+        {
+            retries.remove(&task.id);
+        }
     }
     publish(state, &task);
 }
@@ -428,7 +457,7 @@ pub(super) async fn enqueue_inner(
             path: target.unwrap_or_default(),
         });
     }
-    if archive_password.is_some() && (!local || op != Op::Archive || params.name.is_none()) {
+    if archive_password.is_some() && (op != Op::Archive || (local && params.name.is_none())) {
         return Err(invalid());
     }
     if matches!(op, Op::AppInstall | Op::ImageConvert) {
@@ -508,6 +537,17 @@ pub(super) async fn enqueue_inner(
             target.as_deref(),
         )
         .await?;
+        if op == Op::Archive {
+            let directory = target.as_deref().ok_or_else(invalid)?;
+            remote_ops::endpoint(&state, &route.to, directory, false)?;
+            if let Some(name) = archive_name.as_deref() {
+                if !fm_transfer::local::valid_leaf(name) || !name.to_lowercase().ends_with(".zip") {
+                    return Err(invalid());
+                }
+            } else if paths.len() != 1 || !paths[0].to_lowercase().ends_with(".zip") {
+                return Err(invalid());
+            }
+        }
         if op == Op::BatchRename {
             route.rename_targets =
                 remote_ops::rename_plan(&state, &route.from, &paths, &params.rename_names)
@@ -532,8 +572,8 @@ pub(super) async fn enqueue_inner(
                 install: None,
                 images: None,
                 video: None,
-                archive_name: None,
-                archive_password: None,
+                archive_name,
+                archive_password,
                 remote: Some(route),
             },
         );
@@ -588,7 +628,10 @@ pub(super) async fn enqueue_inner(
     )
 }
 
+#[derive(Clone)]
 struct Retry {
+    requires_password: bool,
+    route: Option<remote_ops::Replay>,
     strategy: model::ConflictStrategy,
     prepared: PreparedPaths,
 }
@@ -615,22 +658,24 @@ fn submit(
     strategy: model::ConflictStrategy,
     prepared: PreparedPaths,
 ) -> Result<String, ffi::CoreError> {
-    let retry = if prepared.remote.is_none()
-        && matches!(
-            op,
-            Op::Copy
-                | Op::Move
-                | Op::Rename
-                | Op::BatchRename
-                | Op::Touch
-                | Op::Mkdir
-                | Op::AppInstall
-        )
-        && strategy != model::ConflictStrategy::Overwrite
+    let retry = if prepared.cleanup.is_none()
+        && prepared.undo_id.is_none()
+        && prepared
+            .remote
+            .as_ref()
+            .is_none_or(|r| r.promised_name.is_none())
+        && !prepared.paths.iter().any(|p| model::is_zip_virtual_path(p))
+        && !matches!(op, Op::Restore | Op::Delete)
     {
+        let mut saved = prepared.clone();
+        let route = saved.remote.take().map(|r| r.replay(state)).transpose()?;
+        // Store only the prompt requirement. The password belongs to this run alone.
+        let requires_password = saved.archive_password.take().is_some();
         Some(Retry {
             strategy,
-            prepared: prepared.clone(),
+            prepared: saved,
+            route,
+            requires_password,
         })
     } else {
         None
@@ -737,6 +782,62 @@ pub fn can_retry(task_id: String) -> bool {
 
 #[uniffi::export(async_runtime = "tokio")]
 pub async fn retry_task(task_id: String) -> Result<String, ffi::CoreError> {
+    replay_task(task_id, None).await
+}
+
+#[uniffi::export]
+pub fn retry_requires_password(task_id: String) -> bool {
+    runtime().is_ok_and(|state| {
+        state
+            .queue
+            .retries
+            .lock()
+            .unwrap()
+            .get(&task_id)
+            .is_some_and(|r| r.requires_password)
+    })
+}
+
+#[uniffi::export(async_runtime = "tokio")]
+pub async fn retry_archive_with_password(
+    task_id: String,
+    password: String,
+) -> Result<String, ffi::CoreError> {
+    replay_task(task_id, Some(password)).await
+}
+
+async fn available_creation_path(
+    state: &RuntimeState,
+    device: &str,
+    path: &str,
+    directory: bool,
+) -> Result<String, model::CoreError> {
+    let io = remote_ops::endpoint(state, device, path, true)?;
+    let original = std::path::Path::new(path);
+    let suffix = if directory {
+        None
+    } else {
+        original.extension().and_then(|s| s.to_str())
+    };
+    let base = suffix
+        .and_then(|s| path.strip_suffix(&format!(".{s}")))
+        .unwrap_or(path);
+    for number in 1..=1000 {
+        let candidate = match (number, suffix) {
+            (1, _) => path.to_string(),
+            (_, Some(ext)) => format!("{base} {number}.{ext}"),
+            _ => format!("{base} {number}"),
+        };
+        if devices::timed(io.stat(&candidate)).await?.is_none() {
+            return Ok(candidate);
+        }
+    }
+    Err(model::CoreError::Io {
+        detail: "No available name".into(),
+    })
+}
+
+async fn replay_task(task_id: String, password: Option<String>) -> Result<String, ffi::CoreError> {
     let state = runtime()?;
     let invalid = || ffi::CoreError::Protocol {
         detail: "Task cannot be retried".into(),
@@ -744,46 +845,130 @@ pub async fn retry_task(task_id: String) -> Result<String, ffi::CoreError> {
     let task = state
         .registry
         .snapshot(&task_id)
-        .filter(|snapshot| matches!(snapshot.status, Status::Failed | Status::Cancelled))
+        .filter(|s| {
+            matches!(
+                s.status,
+                Status::Failed | Status::Cancelled | Status::Completed
+            )
+        })
         .ok_or_else(invalid)?;
     let Retry {
         strategy,
         mut prepared,
+        route,
+        requires_password,
     } = state
         .queue
         .retries
         .lock()
         .unwrap()
-        .remove(&task_id)
+        .get(&task_id)
+        .cloned()
         .ok_or_else(invalid)?;
-    if prepared.install.is_some() {
-        let mut index = 0;
-        prepared.paths.retain(|_| {
-            let keep = task
-                .progress
-                .item_results
-                .get(index)
-                .is_none_or(|v| v.status != "completed");
-            index += 1;
-            keep
-        });
-        if prepared.paths.is_empty() {
-            return Err(invalid());
-        }
-        return submit(&state, task.op_type, task.target_path, strategy, prepared);
-    }
-    // The local runner stops on the first failure. Its item results are
-    // exactly the prefix that was already committed or intentionally skipped.
-    let done = task.progress.item_results.len();
-    if done >= prepared.paths.len() {
+    if (requires_password && password.is_none())
+        || password.as_deref().is_some_and(|key| {
+            task.op_type != Op::Archive
+                || key.is_empty()
+                || key.len() > 1024
+                || key.contains(['\r', '\n', '\0'])
+        })
+    {
         return Err(invalid());
     }
-    prepared.paths.drain(..done);
+    prepared.archive_password = password;
+    let repeat = task.status == Status::Completed;
+    if repeat && strategy == model::ConflictStrategy::Overwrite {
+        return Err(invalid());
+    }
+    let count = prepared.paths.len();
+    let indices: Vec<_> = (0..count)
+        .filter(|&i| {
+            repeat
+                || task.op_type == Op::Archive
+                || task
+                    .progress
+                    .item_results
+                    .get(i)
+                    .is_none_or(|v| !matches!(v.status.as_str(), "completed" | "skipped"))
+        })
+        .collect();
+    if indices.is_empty() {
+        return Err(invalid());
+    }
+    prepared.paths = indices.iter().map(|&i| prepared.paths[i].clone()).collect();
     if !prepared.identities.is_empty() {
-        prepared.identities.drain(..done);
+        let ids = &prepared.identities;
+        let mut retained: Vec<_> = indices.iter().map(|&i| ids[i].clone()).collect();
+        if ids.len() == count * 2 {
+            retained.extend(indices.iter().map(|&i| ids[i + count].clone()));
+        }
+        prepared.identities = retained;
     }
     if !prepared.destinations.is_empty() {
-        prepared.destinations.drain(..done);
+        prepared.destinations = indices
+            .iter()
+            .map(|&i| prepared.destinations[i].clone())
+            .collect();
+    }
+    let creation = repeat && matches!(task.op_type, Op::Mkdir | Op::Touch);
+    if let Some(route) = route {
+        let _guard = state.devices.edit.lock().await;
+        if creation {
+            let id = task.source_device_id.as_deref().ok_or_else(invalid)?;
+            prepared.paths[0] =
+                available_creation_path(&state, id, &prepared.paths[0], task.op_type == Op::Mkdir)
+                    .await?;
+        }
+        prepared.remote = Some(
+            route
+                .restore(
+                    &state,
+                    task.op_type,
+                    &prepared.paths,
+                    task.target_path.as_deref(),
+                    &indices,
+                )
+                .await?,
+        );
+        return submit(&state, task.op_type, task.target_path, strategy, prepared);
+    }
+    if creation {
+        prepared.paths[0] = available_creation_path(
+            &state,
+            LOCAL_DEVICE_ID,
+            &prepared.paths[0],
+            task.op_type == Op::Mkdir,
+        )
+        .await?;
+    }
+    if task.op_type == Op::Archive && prepared.archive_name.is_none() {
+        if let Some(key) = prepared.archive_password.take() {
+            let archive = prepared.paths[0].clone();
+            let worker = state.clone();
+            metadata::blocking(move || worker.archives.prepare(&archive, Some(&key))).await?;
+        }
+    }
+    if repeat && task.op_type == Op::Archive {
+        let folder = std::path::Path::new(task.target_path.as_deref().ok_or_else(invalid)?);
+        if let Some(name) = prepared.archive_name.clone() {
+            let path = std::path::Path::new(&name);
+            let stem = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .ok_or_else(invalid)?;
+            let ext = path
+                .extension()
+                .and_then(|s| s.to_str())
+                .ok_or_else(invalid)?;
+            if folder.join(&name).exists() {
+                prepared.archive_name = Some(
+                    (2..=1000)
+                        .map(|i| format!("{stem} {i}.{ext}"))
+                        .find(|n| !folder.join(n).exists())
+                        .ok_or_else(invalid)?,
+                );
+            }
+        }
     }
     submit(&state, task.op_type, task.target_path, strategy, prepared)
 }

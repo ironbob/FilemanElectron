@@ -190,7 +190,7 @@ struct ChecksumSheet: View {
 extension WorkspaceViewController {
     func checksumSelection(compare: Bool) -> [ChecksumSource]? {
         func selected(_ state: PaneState, count: Int) -> [ChecksumSource]? {
-            guard state.selectedRows.count == count, !state.isArchive, state.deviceType != .ios,
+            guard state.selectedRows.count == count, !state.isArchive,
                   state.capabilities.canRead, state.loadError == nil, !state.isLoading else { return nil }
             let entries = state.selectedEntries
             guard entries.allSatisfy({ $0.kind == .file }) else { return nil }

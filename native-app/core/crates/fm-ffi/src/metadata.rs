@@ -149,7 +149,22 @@ pub async fn find_files_by_tags(
     let state = runtime()?;
     let storage = state.storage.clone();
     let id = device_id.clone();
-    let paths = blocking(move || storage.find_by_tag(&id, tag.into())).await?;
+    let (paths, mut colors) = blocking(move || {
+        let paths = storage.find_by_tag(&id, tag.into())?;
+        let mut parents = std::collections::HashSet::new();
+        let mut colors = std::collections::HashMap::new();
+        for path in &paths {
+            let parent = std::path::Path::new(path)
+                .parent()
+                .and_then(std::path::Path::to_str)
+                .unwrap_or("/");
+            if parents.insert(parent) {
+                colors.extend(storage.tags_in(&id, parent)?);
+            }
+        }
+        Ok((paths, colors))
+    })
+    .await?;
     let mut entries = vec![];
     for path in paths {
         let result = if device_id == LOCAL_DEVICE_ID {
@@ -164,7 +179,7 @@ pub async fn find_files_by_tags(
         };
         match result {
             Ok(mut entry) => {
-                entry.color_tags = vec![tag.into()];
+                entry.color_tags = colors.remove(&path).unwrap_or_default();
                 entries.push(entry.into());
             }
             Err(model::CoreError::NotFound { .. }) => {}

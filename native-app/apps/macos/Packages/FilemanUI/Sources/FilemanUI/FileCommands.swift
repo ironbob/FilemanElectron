@@ -2,12 +2,13 @@ import AppKit
 import FilemanCoreFFI
 import FilemanHost
 import QuickLookUI
+import SwiftUI
 
 public enum FileCommand: String, CaseIterable {
-    case editText, openFolderTab, openSplitTab, openDefault, forceHex, invert, alias, pinFolder, pictures, recursivePictures, archiveTree
+    case recursiveSearch, showParent, editText, openFolderTab, openSplitTab, openDefault, forceHex, invert, alias, pinFolder, pictures, recursivePictures, archiveTree
     case open, preview, inlinePreview, iconsSmall, iconsMedium, iconsLarge, iconsHuge, analyzeText, deviceLog, deviceScreenshot, terminal, revealFolder, copyFolder, reveal, info, newFolder, newFile, rename, batchRename, duplicate, copy, cut, fromClipboard, paste, moveHere
     case copyToOther, moveToOther, trash, delete, refresh, hidden, goTo, copyPath
-    case copyURI, copyName, copyRelative, favorite, symlink, permissions, compress, extract, browseAPK, installAPK, installHAP, editImage, convertImage, convertVideo, checksum, compareChecksum, findDuplicates, searchNames, searchContent, analyzeSpace, compare
+    case copyURI, copyName, copyRelative, favorite, symlink, permissions, compress, extract, browseArchive, browseAPK, installAPK, installHAP, editImage, convertImage, convertVideo, checksum, compareChecksum, findDuplicates, searchNames, searchContent, analyzeSpace, compare
 
     var gridPoints: CGFloat? {
         switch self {
@@ -37,13 +38,34 @@ extension WorkspaceViewController {
         let other = state.side == .left ? activeTab.right : activeTab.left
         let writable = caps.canWrite && state.loadError == nil && !state.isLoading &&
             canWrite(to: state.deviceId, path: state.path)
+        if command == .recursiveSearch { return !state.isArchive && !state.path.contains("::") && caps.canList }
+        if state.isCollection && count > 0 {
+            switch command {
+            case .batchRename, .compress, .duplicate:
+                guard state.selectedPaths.allSatisfy({ ($0 as NSString).deletingLastPathComponent == state.path }) else { return false }
+            case .rename, .trash, .delete, .moveToOther, .cut, .editText, .editImage, .extract:
+                let selected = Set(state.selectedPaths)
+                for path in selected {
+                    guard canWrite(to: state.deviceId, path: path) else { return false }
+                    var parent = (path as NSString).deletingLastPathComponent
+                    while !parent.isEmpty && parent != "/" {
+                        if selected.contains(parent) { return false }
+                        parent = (parent as NSString).deletingLastPathComponent
+                    }
+                }
+            default: break
+            }
+        }
         if command == .invert { return !state.entries.isEmpty }
         if command == .inlinePreview || command.gridPoints != nil { return true }
         if state.isArchive {
             switch command {
             case .goTo, .hidden, .refresh: return true
+            case .openFolderTab, .openSplitTab: return count == 1 && state.primarySelection?.kind == .dir
+            case .archiveTree: return count == 1 && state.primarySelection?.canBrowseArchive == true
             case .open, .copyName, .copyPath: return count > 0
-            case .preview, .analyzeText, .forceHex: return state.primarySelection?.kind == .file
+            case .preview: return state.primarySelection != nil
+            case .analyzeText, .forceHex: return state.primarySelection?.kind == .file
             default: return false
             }
         }
@@ -51,7 +73,8 @@ extension WorkspaceViewController {
             if state.isLoading || state.loadError != nil { return [.hidden, .refresh, .goTo].contains(command) }
             switch command {
             case .reveal: return false
-            case .preview, .analyzeText, .forceHex: return state.primarySelection?.kind == .file
+            case .preview: return state.primarySelection != nil
+            case .analyzeText, .forceHex: return state.primarySelection?.kind == .file
             case .open: return count > 0 && state.primarySelection?.kind != .symlink
             default: break
             }
@@ -63,11 +86,13 @@ extension WorkspaceViewController {
         case .editText:
             guard count == 1, writable, caps.canRename, let file = state.primarySelection else { return false }
             return file.kind == .file && file.size <= 10 * 1024 * 1024 &&
-                (LogModel.accepts(file) || StructuredModel.accepts(file) || file.size == 0 || file.fileExtension == nil)
+                (LogModel.accepts(file) || StructuredModel.accepts(file) || file.size == 0 || FileKindRegistry.resolve(file.name) == nil)
         case .invert: return !state.entries.isEmpty
         case .archiveTree:
-            return count == 1 && state.deviceType == .local && caps.canArchive &&
-                ["zip", "7z", "rar", "apk", "hap"].contains(state.primarySelection?.fileExtension?.lowercased() ?? "")
+            return count == 1 && caps.canRead && state.primarySelection?.canBrowseArchive == true
+        case .browseArchive:
+            return count == 1 && state.deviceType == .local && caps.canRead &&
+                state.primarySelection?.canBrowseArchive == true && !["apk", "hap"].contains(state.primarySelection?.fileExtension?.lowercased() ?? "")
         case .openDefault: return count == 1 && state.deviceType == .local && state.primarySelection?.kind == .file
         case .openFolderTab, .openSplitTab, .pictures, .recursivePictures, .pinFolder:
             return count == 1 && state.primarySelection?.kind == .dir && caps.canList
@@ -79,13 +104,15 @@ extension WorkspaceViewController {
         case .analyzeSpace:
             return caps.canList && caps.canRead && !state.isLoading && state.loadError == nil &&
                 (count == 0 || (count == 1 && state.primarySelection?.kind == .dir))
+        case .recursiveSearch: return caps.canList
+        case .showParent: return state.isCollection && count == 1 && caps.canList
         case .searchNames:
             return caps.canList && !state.isLoading && state.loadError == nil
         case .searchContent:
             return state.deviceType != .ios && caps.canGrepContent && caps.canList && caps.canRead &&
                 !state.isLoading && state.loadError == nil
         case .findDuplicates:
-            return state.deviceType != .ios && caps.canRead && caps.canList && !state.isLoading && state.loadError == nil &&
+            return caps.canRead && caps.canList && !state.isLoading && state.loadError == nil &&
                 (count == 0 || (count == 1 && state.primarySelection?.kind == .dir))
         case .checksum, .compareChecksum: return checksumSelection(compare: command == .compareChecksum) != nil
         case .browseAPK, .installAPK, .installHAP:
@@ -112,7 +139,7 @@ extension WorkspaceViewController {
         case .compress: return count > 0 && writable && caps.canArchive
         case .extract:
             return count == 1 && writable && caps.canArchive && state.primarySelection?.kind == .file &&
-                ["zip", "7z", "rar", "apk", "hap"].contains(state.primarySelection?.fileExtension?.lowercased() ?? "")
+                (state.deviceType == .local ? state.primarySelection?.canBrowseArchive == true : state.primarySelection?.fileExtension?.lowercased() == "zip")
         case .newFolder: return writable && caps.canMkdir
         case .newFile: return writable
         case .copyPath, .copyName: return count > 0
@@ -160,6 +187,11 @@ extension WorkspaceViewController {
         let other = state.side == .left ? activeTab.right : activeTab.left
         let board = clipboard
         switch command {
+        case .recursiveSearch: toggleRecursiveSearch()
+        case .showParent:
+            if let entry = state.primarySelection {
+                revealToolFile(.init(deviceID: state.deviceId, path: entry.path))
+            }
         case .inlinePreview:
             state.inlinePreview.toggle()
             pane(for: state)?.syncPreview()
@@ -174,12 +206,7 @@ extension WorkspaceViewController {
             NotificationCenter.default.post(name: .filemanHiddenChanged, object: nil)
             refreshVisible()
         case .goTo:
-            ask(command, value: state.path) { [weak self] value in
-                let path = state.deviceType == .local ? (value as NSString).expandingTildeInPath : value
-                guard let self, path.hasPrefix("/") else { NSSound.beep(); return }
-                self.navigate(state: state, to: .init(deviceId: state.deviceId, path: state.deviceType == .local ? (path as NSString).standardizingPath : path,
-                                                      title: nil, sidebarID: nil), recordHistory: true)
-            }
+            presentGoTo(in: state)
         case .editText:
             if let window = view.window, let path = paths.first {
                 SourceEditor.present(.init(deviceID: state.deviceId, path: path), in: window) { [weak self] in
@@ -239,7 +266,7 @@ extension WorkspaceViewController {
         case .permissions: editPermissions()
         case .open:
             if let entry = state.primarySelection { open(entry: entry) }
-        case .preview: preview()
+        case .preview: preview(quick: true)
         case .deviceScreenshot: showDeviceScreen(state.deviceId)
         case .deviceLog: showDeviceLog(state.deviceId)
         case .analyzeText: preview(asText: true)
@@ -280,8 +307,8 @@ extension WorkspaceViewController {
                 tool.start()
             }
         case .checksum, .compareChecksum: showChecksums(compare: command == .compareChecksum)
-        case .browseAPK:
-            if let entry = state.primarySelection { accessArchive(entry, in: state, extract: false) }
+        case .browseAPK, .browseArchive:
+            if let entry = state.primarySelection { accessArchive(entry, in: state, extract: false, newTab: true) }
         case .installAPK, .installHAP: offerInstallation(state.selectedEntries, in: state, browseIfUnavailable: false)
         case .editImage:
             if let entry = state.primarySelection { openPicture(entry) }
@@ -299,14 +326,19 @@ extension WorkspaceViewController {
         case .batchRename: renameBatch(paths, in: state)
         case .rename:
             guard let entry = state.primarySelection else { return }
+            let location = state.currentLocation
             let commit: (String) -> Void = { [weak self] name in
-                guard !name.isEmpty, name != entry.name else { return }
-                self?.submit(.init(.rename, deviceID: state.deviceId, paths: [entry.path], name: name), selectIn: state)
+                guard !name.isEmpty, name != entry.name, state.currentLocation == location else { return }
+                self?.submit(.init(.rename, deviceID: location.deviceId, paths: [entry.path], name: name), selectIn: state)
             }
             if pane(for: state)?.beginRename(entry, commit: commit) != true {
                 ask(command, value: entry.name, completion: commit)
             }
         case .trash, .delete:
+            if command == .trash && state.deviceType == .local && UserDefaults.standard.object(forKey: "fileman.confirmTrash") as? Bool == false {
+                submit(.init(.recycle, deviceID: state.deviceId, paths: paths))
+                return
+            }
             guard let window = view.window else { return }
             let alert = NSAlert()
             alert.alertStyle = .warning
@@ -355,10 +387,8 @@ extension WorkspaceViewController {
                 guard let self, !self.isClosed else { return }
                 let result: FileResult
                 if [.copy, .move].contains(request.operation), request.conflict == .rename,
-                   let live = core as? LiveFilemanCore, self.bootstrap.devices.contains(where: {
-                       ($0.id == request.deviceID || $0.id == request.targetDeviceID) &&
-                           [.android, .ohos, .ios].contains($0.deviceType)
-                   }) {
+                   let live = core as? LiveFilemanCore,
+                   request.deviceID != "local" || request.targetDeviceID != "local" {
                     let review = try await live.reviewTransfer(request)
                     let strategy = try await self.chooseConflictStrategy(review, targetID: request.targetDeviceID)
                     result = try await review.commit(strategy)
@@ -399,15 +429,21 @@ extension WorkspaceViewController {
                     let current = workspace.devices.first { $0.id == state.deviceId }
                     if let current, let old = previous.first(where: { $0.id == current.id }),
                        old.config != current.config || old.rootPath != current.rootPath {
+                        state.cancelSearch()
+                        state.loadGeneration += 1
+                        state.isLoading = false
+                        state.query = ""
                         state.path = current.rootPath
                         state.segments = []
                         state.replaceEntries([], reset: true)
                         state.totalCount = 0
                         state.didInitialLoad = false
                     }
+                    state.deviceType = current?.deviceType ?? state.deviceType
                     state.deviceName = current?.name ?? state.deviceName
                     state.capabilities = current?.capabilities ?? DeviceCapabilities()
                     if current?.status != .connected {
+                        state.cancelSearch()
                         state.loadGeneration += 1
                         state.isLoading = false
                         state.loadError = current?.pairingStatus == .unpaired ?
@@ -466,7 +502,7 @@ extension WorkspaceViewController {
     func refreshRemotePanes() {
         let tab = activeTab
         for state in tab.rightPaneVisible ? [tab.left, tab.right] : [tab.left] {
-            guard state.deviceType != .local, !state.isLoading, state.loadError == nil,
+            guard state.deviceType != .local, !state.isCollection, !state.isLoading, state.loadError == nil,
                   pane(for: state)?.isRenaming != true else { continue }
             loadState(state, clearEntries: false, resetScroll: false, backgroundRefresh: true)
         }
@@ -573,29 +609,36 @@ extension WorkspaceViewController {
         viewer.start()
     }
 
-    private func preview(asText: Bool = false, asHex: Bool = false) {
+    func preview(asText: Bool = false, asHex: Bool = false, quick: Bool = false) {
         let needsCache = activeState.isArchive || activeState.deviceType != .local
-        let entries = needsCache ? DirectoryRows(activeState.entries.filter { $0.kind == .file }) : activeState.entries
-        guard let selected = activeState.primarySelection,
-              let index = needsCache ? entries.firstIndex(where: { $0.path == selected.path }) : activeState.primaryRow
-        else { return }
+        guard let selected = activeState.primarySelection, let index = activeState.primaryRow else { return }
+        if !quick {
+            if selected.canBrowseArchive && !asText && !asHex {
+                accessArchive(selected, in: activeState, extract: false, tree: true)
+                return
+            }
+            openFilePreview(selected, device: activeState.deviceId, packages: activeState.packagePreviews,
+                            text: asText, hex: asHex)
+            return
+        }
+        let entries = activeState.entries
         let viewer = NativeQuickLook(entries: entries, index: index)
-        viewer.forceText = asText
-        viewer.forceHex = asHex
-        viewer.library = logLibrary
-        viewer.clipboard = clipboard
-        viewer.inspectionCore = core as? LiveFilemanCore
+        viewer.quick = true
+        viewer.onFullPreview = { [weak self, weak state = activeState] entry in
+            guard let self, let state, self.activeState === state,
+                  let row = state.entries.indexes(matching: [entry.path]).first else { return }
+            self.closeOverlay()
+            self.pane(for: state)?.selectEntry(at: row)
+            let kind = FileKindRegistry.resolve(entry.name)?.kind
+            if kind == "audio" || kind == "video" || (kind == "image" && state.deviceType == .local && !state.isArchive) {
+                self.open(entry: entry)
+            } else {
+                self.preview()
+            }
+        }
         viewer.previewDevice = activeState.deviceId
         viewer.inArchive = activeState.isArchive
-        viewer.allowOriginalSave = !activeState.isArchive && activeState.capabilities.canRename && activeState.capabilities.canWrite &&
-            canWrite(to: activeState.deviceId, path: activeState.path)
-        if needsCache {
-            viewer.previewCore = core
-        }
-        viewer.onError = { [weak self] error in
-            self?.closeOverlay()
-            self?.showFailure(error)
-        }
+        if needsCache { viewer.previewCore = core }
         viewer.onDismiss = { [weak self] in self?.closeOverlay() }
         viewer.onChange = { [weak self] index in
             guard let self else { return }
@@ -611,6 +654,88 @@ extension WorkspaceViewController {
         presentOverlay(viewer, title: selected.name, subtitle: activeState.path)
         viewer.start()
     }
+
+    func openFilePreview(_ entry: FileEntry, device: String, packages: [String: PackagePreview] = [:],
+                         text: Bool = false, hex: Bool = false, hit: ContentHit? = nil) {
+        let key = ToolFile(deviceID: device, path: entry.path)
+        for (index, tab) in tabs.enumerated() {
+            guard let session = tab.tool as? FilePreviewTab, session.root == key else { continue }
+            if tab !== activeTab { tab.originID = activeTab.id }
+            activateTab(index: index)
+            session.changeMode(text: text, hex: hex, hit: hit)
+            return
+        }
+        openTool(FilePreviewTab(entry: entry, file: key, packages: packages, text: text, hex: hex, hit: hit))
+    }
+}
+
+@MainActor
+private final class FilePreviewTab: WorkspaceTool {
+    let root: ToolFile
+    let title: String
+    // An archive opened from a device may outlive the pane that acquired its cache lease.
+    private let packages: [String: PackagePreview]
+    private let viewer: NativeQuickLook
+    private weak var workspace: WorkspaceViewController?
+
+    init(entry: FileEntry, file: ToolFile, packages: [String: PackagePreview], text: Bool, hex: Bool, hit: ContentHit?) {
+        root = file
+        title = entry.name
+        self.packages = packages
+        viewer = NativeQuickLook(entries: DirectoryRows([entry]), index: 0)
+        viewer.isPreviewTab = true
+        viewer.forceText = text
+        viewer.forceHex = hex
+        viewer.initialHit = hit
+        viewer.previewDevice = file.deviceID
+        viewer.inArchive = file.path.contains("::")
+    }
+
+    func controller(in workspace: WorkspaceViewController) -> NSViewController {
+        self.workspace = workspace
+        viewer.library = workspace.logLibrary
+        viewer.clipboard = workspace.clipboard
+        viewer.inspectionCore = workspace.core as? LiveFilemanCore
+        if root.deviceID != "local" || viewer.inArchive { viewer.previewCore = workspace.core }
+        viewer.canSaveEntry = { [weak workspace, root] path in
+            guard let workspace, let caps = workspace.bootstrap.devices.first(where: { $0.id == root.deviceID })?.capabilities,
+                  caps.canWrite && caps.canRename else { return false }
+            return workspace.canWrite(to: root.deviceID, path: path)
+        }
+        viewer.onDismiss = { [weak self] in
+            guard let self, let workspace = self.workspace, workspace.activeTab.tool === self else { return }
+            workspace.closeActiveTab()
+        }
+        viewer.onError = { [weak viewer = self.viewer] error in viewer?.showPreviewError(error) }
+        viewer.onArchive = { [weak self] entry in self?.openDetected(entry, media: false) }
+        viewer.onMedia = { [weak self] entry in self?.openDetected(entry, media: true) }
+        return viewer
+    }
+
+    private func openDetected(_ entry: FileEntry, media: Bool) {
+        guard let workspace, workspace.activeTab.tool === self,
+              let origin = workspace.activeTab.originID,
+              let browser = workspace.tabs.first(where: { $0.id == origin }),
+              browser.tool == nil, browser.activeState.deviceId == root.deviceID,
+              browser.activeState.entries.contains(where: { $0.path == entry.path }) else {
+            viewer.showSystemPreview(entry)
+            return
+        }
+        workspace.closeActiveTab()
+        if let i = workspace.tabs.firstIndex(where: { $0 === browser }) { workspace.activateTab(index: i) }
+        if media { workspace.openMedia(deviceId: root.deviceID, path: entry.path, title: entry.name) }
+        else { workspace.accessArchive(entry, in: browser.activeState, extract: false, tree: true) }
+    }
+
+    func changeMode(text: Bool, hex: Bool, hit: ContentHit?) {
+        guard text || hex || hit != nil else { return }
+        viewer.changeMode(text: text, hex: hex, hit: hit)
+    }
+
+    func close() {
+        workspace = nil
+        viewer.dispose()
+    }
 }
 
 @MainActor
@@ -618,12 +743,25 @@ private final class NativeQuickLook: NSViewController, OverlayLifecycle {
     private let entries: DirectoryRows
     private var index: Int
     private var previewView: QLPreviewView!
+    var quick = false
+    var isPreviewTab = false
+    var initialHit: ContentHit?
+    private var didStart = false
+    private var disposed = false
+    var onFullPreview: ((FileEntry) -> Void)?
+    private var quickHeader: NSHostingView<QuickLookHeader>?
+    private var fallback: NSView?
+    private var fetching: Task<Void, Never>?
     private var keyMonitor: Any?
     var onDismiss: (() -> Void)?
     var onChange: ((Int) -> Void)?
     var onError: ((Error) -> Void)?
     var previewCore: FilemanCoreClient?
     var previewDevice = "local"
+    var onArchive: ((FileEntry) -> Void)?
+    var onMedia: ((FileEntry) -> Void)?
+    private var sniffing: Task<Void, Never>?
+    private var imagePane: NSImageView?
     var inspectionCore: LiveFilemanCore?
     var inArchive = false
     private var document: DocumentPreview?
@@ -633,9 +771,13 @@ private final class NativeQuickLook: NSViewController, OverlayLifecycle {
     var deviceLog: String?
     var library: LogLibrary?
     var clipboard: SystemPasteboardService?
+    private var sourcePane: NSView?
     private var logs: LogPane?
     private var structured: StructuredPane?
-    var allowOriginalSave = false
+    var canSaveEntry: ((String) -> Bool)?
+    private var allowOriginalSave: Bool {
+        entries.indices.contains(index) && canSaveEntry?(entries[index].path) == true
+    }
     private var handle: PreviewFileHandle?
     private var generation = 0
 
@@ -651,8 +793,25 @@ private final class NativeQuickLook: NSViewController, OverlayLifecycle {
         let preview = QLPreviewView(frame: .zero, style: .normal)!
         preview.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(preview)
-        preview.pinEdges(to: root)
         self.previewView = preview
+        if quick {
+            let header = NSHostingView(rootView: makeHeader())
+            header.translatesAutoresizingMaskIntoConstraints = false
+            root.addSubview(header)
+            quickHeader = header
+            NSLayoutConstraint.activate([
+                header.topAnchor.constraint(equalTo: root.topAnchor),
+                header.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+                header.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+                preview.topAnchor.constraint(equalTo: header.bottomAnchor),
+                preview.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+                preview.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+                preview.bottomAnchor.constraint(equalTo: root.bottomAnchor)
+            ])
+            view = root
+            return
+        }
+        preview.pinEdges(to: root)
         let close = NSButton(image: NSImage(systemSymbolName: "xmark.circle.fill", accessibilityDescription: L10n.t("native.menu.closePreview"))!,
                              target: self, action: #selector(dismissPreview))
         close.bezelStyle = .circular
@@ -664,18 +823,61 @@ private final class NativeQuickLook: NSViewController, OverlayLifecycle {
     }
 
     @objc private func dismissPreview() { onDismiss?() }
+    override func viewDidAppear() {
+        super.viewDidAppear()
+        if isPreviewTab { start() }
+    }
+
+    func changeMode(text: Bool, hex: Bool, hit: ContentHit?) {
+        guard text != forceText || hex != forceHex || hit != initialHit else { return }
+        forceText = text
+        forceHex = hex
+        initialHit = hit
+        if didStart && !disposed { updateItem() }
+    }
+
+    func showPreviewError(_ error: Error) {
+        guard !disposed, entries.indices.contains(index) else { return }
+        showFallback(entries[index], error: error.localizedDescription)
+    }
+
+    func showSystemPreview(_ entry: FileEntry) {
+        if let handle { previewView.previewItem = handle.localPath as NSURL }
+        else if previewCore == nil { previewView.previewItem = URL(fileURLWithPath: entry.path) as NSURL }
+        else { showFallback(entry) }
+    }
+
     func start() {
+        guard !disposed, !didStart else { return }
+        didStart = true
         updateItem()
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, event.window === self.view.window else { return event }
+            guard let self, let window = self.view.window, event.window === window else { return event }
             if event.window?.attachedSheet != nil { return event }
+            if self.quick {
+                let plain = event.modifierFlags.intersection([.command, .shift, .control, .option]).isEmpty
+                switch event.keyCode {
+                case 53: self.dismissPreview()
+                case 49 where plain: self.dismissPreview()
+                case 125: self.step(1)
+                case 126: self.step(-1)
+                case 124 where self.fallback != nil: self.step(1)
+                case 123 where self.fallback != nil: self.step(-1)
+                default: return event
+                }
+                return nil
+            }
             if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
                event.charactersIgnoringModifiers == "e",
-               self.logs != nil || self.structured != nil || self.document != nil,
+               self.logs != nil || self.structured != nil || self.document != nil || self.sourcePane != nil,
                let edit = self.editOriginal {
                 edit()
                 return nil
             }
+            if SourceEditor.containsFocus(event.window?.firstResponder) { return event }
+            if event.keyCode == 3, event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command,
+               self.sourcePane != nil || self.structured?.model.showSource == true,
+               SourceEditor.find(in: self.view) { return nil }
             if self.document != nil || self.hex != nil {
                 if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
                    event.charactersIgnoringModifiers == "f" {
@@ -683,6 +885,7 @@ private final class NativeQuickLook: NSViewController, OverlayLifecycle {
                     self.hex?.focusSearch()
                     return nil
                 }
+                if self.hex?.shortcut(event) == true { return nil }
                 if event.window?.firstResponder is NSTextView, event.keyCode != 53 { return event }
                 if self.hex != nil && [125,126].contains(event.keyCode) { return event }
             }
@@ -696,15 +899,16 @@ private final class NativeQuickLook: NSViewController, OverlayLifecycle {
                 }
                 if event.window?.firstResponder is NSTableView, [125, 126].contains(event.keyCode) { return event }
             }
+            if self.isPreviewTab && event.keyCode != 53 { return event }
             if self.structured?.model.draft != nil { return event }
             if self.hex != nil || self.structured != nil, event.window?.firstResponder is NSTextView, event.keyCode != 53 { return event }
             switch event.keyCode {
-            case 49, 53: self.dismissPreview()
+            case 53: self.dismissPreview()
+            case 49 where event.modifierFlags.intersection([.command, .shift, .control, .option]).isEmpty:
+                self.dismissPreview()
             case 125, 126:
                 guard !self.entries.isEmpty else { return event }
-                self.index = min(self.entries.count - 1, max(0, self.index + (event.keyCode == 125 ? 1 : -1)))
-                self.updateItem()
-                self.onChange?(self.index)
+                self.step(event.keyCode == 125 ? 1 : -1)
             default: return event
             }
             return nil
@@ -716,12 +920,37 @@ private final class NativeQuickLook: NSViewController, OverlayLifecycle {
         previewView.isHidden = true
         pane.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(pane, positioned: .above, relativeTo: previewView)
-        pane.pinEdges(to: view)
+        pane.pinEdges(to: previewView)
         view.window?.makeFirstResponder(pane)
     }
 
-    private func showLog(_ url: URL, size: UInt64) {
-        showLog(LogModel(url: url, size: size, library: library ?? .shared, clipboard: clipboard ?? .shared))
+    private func showText(_ url: URL, size reportedSize: UInt64) {
+        // A search match can be opened before its context reader has obtained the file size.
+        let size: UInt64
+        if reportedSize == 0, initialHit != nil, let bytes = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize {
+            size = UInt64(max(0, bytes))
+        } else { size = reportedSize }
+        let current = generation
+        let entry = entries[index]
+        let analyze = { [weak self] in
+            guard let self, self.generation == current, self.logs == nil else { return }
+            self.sourcePane?.removeFromSuperview()
+            self.sourcePane = nil
+            self.showLog(LogModel(url: url, size: size, library: self.library ?? .shared,
+                                  clipboard: self.clipboard ?? .shared, line: self.initialHit?.line))
+        }
+        if size > 10 * 1024 * 1024 || (initialHit == nil && (forceText ||
+            ["log", "logcat", "ips"].contains(entry.fileExtension?.lowercased() ?? ""))) {
+            analyze()
+            return
+        }
+        let pane = NSHostingView(rootView: TextSourcePreview(file: url, original: previewCore == nil, name: entry.name, edit: editOriginal,
+            analyze: analyze, close: { [weak self] in self?.dismissPreview() }, hit: initialHit))
+        sourcePane = pane
+        previewView.isHidden = true
+        pane.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(pane, positioned: .above, relativeTo: previewView)
+        pane.pinEdges(to: previewView)
     }
 
     private var editOriginal: (() -> Void)? {
@@ -733,7 +962,7 @@ private final class NativeQuickLook: NSViewController, OverlayLifecycle {
         return { [weak self] in
             guard let self, let window = self.view.window, self.structured?.model.draft == nil,
                   self.structured?.model.saving != true else { return }
-            SourceEditor.present(file, in: window) { [weak self] in self?.updateItem() }
+            SourceEditor.present(file, in: window, hit: self.initialHit) { [weak self] in self?.updateItem() }
         }
     }
 
@@ -744,47 +973,146 @@ private final class NativeQuickLook: NSViewController, OverlayLifecycle {
         previewView.isHidden = true
         pane.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(pane, positioned: .above, relativeTo: previewView)
-        pane.pinEdges(to: view)
+        pane.pinEdges(to: previewView)
     }
 
     private func showDocument(_ url: URL, ext: String) {
         let pane = DocumentPreview(url: url, ext: ext, editOriginal: editOriginal)
+        pane.closePreview = onDismiss
         document = pane
         previewView.isHidden = true
         pane.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(pane, positioned: .above, relativeTo: previewView)
-        pane.pinEdges(to: view)
+        pane.pinEdges(to: previewView)
     }
 
     private func showStructured(_ url: URL, name: String, writable: Bool) {
         let pane = StructuredPane(url: url, name: name, writable: writable)
         pane.model.editOriginal = editOriginal
+        pane.model.closePreview = onDismiss
         structured = pane
         previewView.isHidden = true
         pane.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(pane, positioned: .above, relativeTo: previewView)
-        pane.pinEdges(to: view)
+        pane.pinEdges(to: previewView)
+    }
+
+    private func step(_ delta: Int) {
+        let next = index + delta
+        guard entries.indices.contains(next) else { return }
+        index = next
+        onChange?(index)
+        updateItem()
+    }
+
+    private func makeHeader() -> QuickLookHeader {
+        QuickLookHeader(entry: entries[index], index: index, total: entries.count,
+                        step: { [weak self] in self?.step($0) },
+                        full: { [weak self] in self?.openCurrent() },
+                        close: { [weak self] in self?.dismissPreview() })
+    }
+
+    private func openCurrent() {
+        guard entries.indices.contains(index), entries[index].kind == .file else { return }
+        onFullPreview?(entries[index])
+    }
+
+    private func showFallback(_ entry: FileEntry, error: String? = nil) {
+        let pane = NSHostingView(rootView: QuickLookFallback(entry: entry, error: error,
+            local: previewDevice == "local" && !inArchive, system: { [weak self] in
+                guard let self else { return }
+                self.fallback?.removeFromSuperview()
+                self.fallback = nil
+                self.previewView.isHidden = false
+                self.previewView.previewItem = URL(fileURLWithPath: entry.path) as NSURL
+            }))
+        pane.translatesAutoresizingMaskIntoConstraints = false
+        fallback = pane
+        previewView.isHidden = true
+        view.addSubview(pane, positioned: .above, relativeTo: previewView)
+        pane.pinEdges(to: previewView)
+    }
+
+    private func showQuickItem(_ entry: FileEntry) {
+        quickHeader?.rootView = makeHeader()
+        guard entry.kind == .file, let kind = FileKindRegistry.resolve(entry.name)?.kind,
+              ["image", "text", "video"].contains(kind) else {
+            showFallback(entry)
+            return
+        }
+        let current = generation
+        fetching = Task { [weak self, core = previewCore, device = previewDevice] in
+            do {
+                let url: URL
+                if let core {
+                    let resolved = try await core.resolvePreviewFile(deviceId: device, path: entry.path)
+                    guard !Task.isCancelled, self?.generation == current else {
+                        await core.releasePreviewFile(resolved)
+                        return
+                    }
+                    self?.handle = resolved
+                    url = resolved.localPath
+                } else {
+                    url = URL(fileURLWithPath: entry.path)
+                }
+                guard let self, !Task.isCancelled, self.generation == current else { return }
+                if kind == "text", entry.size <= 10 * 1024 * 1024 {
+                    let reader = SourceReader(name: entry.name, input: .file(url, original: core == nil),
+                                              close: { [weak self] in self?.dismissPreview() }) {
+                        ProgressView().task { @MainActor [weak self] in
+                            guard let self, self.generation == current else { return }
+                            self.sourcePane?.removeFromSuperview()
+                            self.sourcePane = nil
+                            self.previewView.isHidden = false
+                            self.previewView.previewItem = url as NSURL
+                        }
+                    }
+                    let pane = NSHostingView(rootView: reader)
+                    self.sourcePane = pane
+                    self.previewView.isHidden = true
+                    pane.translatesAutoresizingMaskIntoConstraints = false
+                    self.view.addSubview(pane, positioned: .above, relativeTo: self.previewView)
+                    pane.pinEdges(to: self.previewView)
+                } else {
+                    self.previewView.previewItem = url as NSURL
+                }
+            } catch {
+                if !Task.isCancelled, self?.generation == current { self?.showFallback(entry, error: error.localizedDescription) }
+            }
+        }
     }
 
     private func updateItem() {
+        guard !disposed else { return }
         releaseItem()
         if let deviceLog {
             showLog(LogModel(deviceID: deviceLog, library: library ?? .shared, clipboard: clipboard ?? .shared))
             return
         }
         let entry = entries[index]
+        if quick { showQuickItem(entry); return }
         let path = entry.path
         let ext = (entry.fileExtension ?? (path as NSString).pathExtension).lowercased()
-        let rich = !forceHex && !forceText && entry.kind == .file && (ext == "pdf" || (DocumentPreview.markdown.contains(ext) && entry.size <= 4_194_304))
+        if entry.kind == .file && !forceHex && !forceText && initialHit == nil {
+            if entry.canBrowseArchive, onArchive != nil {
+                onArchive?(entry)
+                return
+            }
+            if FileKindRegistry.resolve(entry.name) == nil, let live = inspectionCore {
+                sniff(entry, live: live)
+                return
+            }
+        }
+        let rich = initialHit == nil && !forceHex && !forceText && entry.kind == .file && (ext == "pdf" || (DocumentPreview.markdown.contains(ext) && entry.size <= 4_194_304))
         if rich && previewCore == nil {
             showDocument(URL(fileURLWithPath: path), ext: ext)
             return
         }
-        let structuredFile = !forceHex && !forceText && StructuredModel.accepts(entry) && inspectionCore != nil
-        let text = !forceHex && entry.kind == .file && (forceText || (!structuredFile && LogModel.accepts(entry)))
-        let binary = (forceHex && entry.kind == .file) || (!text && HexWindowStore.accepts(entry))
+        let structuredFile = initialHit == nil && !forceHex && !forceText && StructuredModel.accepts(entry) && inspectionCore != nil
+        let text = !forceHex && entry.kind == .file && (initialHit != nil || forceText || (!structuredFile && LogModel.accepts(entry)))
+        let binary = (forceHex && entry.kind == .file) || (!text && (HexWindowStore.accepts(entry) || FileKindRegistry.resolve(entry.name)?.kind == "hex"))
         if text && previewCore == nil {
-            showLog(URL(fileURLWithPath: path), size: entry.size)
+            showText(URL(fileURLWithPath: path), size: entry.size)
             return
         }
         if structuredFile && previewCore == nil {
@@ -814,7 +1142,7 @@ private final class NativeQuickLook: NSViewController, OverlayLifecycle {
                 } else if binary, let live = self.inspectionCore {
                     self.showHex(live, file: .init(path: resolved.localPath.path), size: entry.size)
                 } else if text {
-                    self.showLog(resolved.localPath, size: entry.size)
+                    self.showText(resolved.localPath, size: entry.size)
                 } else if structuredFile {
                     self.showStructured(resolved.localPath, name: entry.name, writable: false)
                 } else {
@@ -826,11 +1154,79 @@ private final class NativeQuickLook: NSViewController, OverlayLifecycle {
         }
     }
 
+    private func sniff(_ entry: FileEntry, live: LiveFilemanCore) {
+        let current = generation
+        let source = ToolFile(deviceID: previewDevice, path: entry.path)
+        let useCache = inArchive
+        let core = previewCore
+        sniffing = Task { [weak self] in
+            do {
+                var url = URL(fileURLWithPath: source.path)
+                if useCache, let core {
+                    let handle = try await core.resolvePreviewFile(deviceId: source.deviceID, path: source.path)
+                    guard self?.generation == current else { await core.releasePreviewFile(handle); return }
+                    self?.handle = handle
+                    url = handle.localPath
+                }
+                let file = useCache ? ToolFile(path: url.path) : source
+                var bytes = Data()
+                if entry.size > 0 {
+                    let run = try live.beginTool()
+                    bytes = try await run.readChunk(file: file, size: entry.size, offset: 0,
+                                                     length: UInt32(min(8192, entry.size))).data
+                }
+                guard self?.generation == current else { return }
+                let kind = PreviewSignature.detect(bytes)
+                switch kind {
+                case .archive: self?.onArchive?(entry); return
+                case .media: self?.onMedia?(entry); return
+                case .binary:
+                    self?.showHex(live, file: file, size: entry.size)
+                    return
+                default: break
+                }
+                if let core, !useCache {
+                    let handle = try await core.resolvePreviewFile(deviceId: source.deviceID, path: source.path)
+                    guard self?.generation == current else { await core.releasePreviewFile(handle); return }
+                    self?.handle = handle
+                    url = handle.localPath
+                }
+                guard let self else { return }
+                switch kind {
+                case .text: self.showText(url, size: entry.size)
+                case .pdf: self.showDocument(url, ext: "pdf")
+                case .image:
+                    guard let image = NSImage(contentsOf: url) else { self.previewView.previewItem = url as NSURL; return }
+                    let pane = NSImageView(image: image)
+                    pane.imageScaling = .scaleProportionallyUpOrDown
+                    pane.translatesAutoresizingMaskIntoConstraints = false
+                    self.previewView.isHidden = true
+                    self.view.addSubview(pane, positioned: .above, relativeTo: self.previewView)
+                    pane.pinEdges(to: self.view)
+                    self.imagePane = pane
+                default: break
+                }
+            } catch {
+                if self?.generation == current { self?.onError?(error) }
+            }
+        }
+    }
+
     private func releaseItem() {
+        fetching?.cancel()
+        fetching = nil
+        fallback?.removeFromSuperview()
+        fallback = nil
+        sniffing?.cancel()
+        sniffing = nil
+        imagePane?.removeFromSuperview()
+        imagePane = nil
         generation += 1
         document?.close()
         document?.removeFromSuperview()
         document = nil
+        sourcePane?.removeFromSuperview()
+        sourcePane = nil
         logs?.model.close()
         logs?.removeFromSuperview()
         logs = nil
@@ -849,6 +1245,13 @@ private final class NativeQuickLook: NSViewController, OverlayLifecycle {
     }
 
     func overlayWillClose() {
+        if !isPreviewTab { dispose() }
+    }
+
+    func dispose() {
+        guard !disposed else { return }
+        disposed = true
+        guard isViewLoaded else { return }
         releaseItem()
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor); self.keyMonitor = nil }
         previewView.close()

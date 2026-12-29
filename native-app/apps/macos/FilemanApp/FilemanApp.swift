@@ -53,6 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     config.windowSession = UserDefaults.standard.data(forKey: SettingsKeys.savedWindow)
                 }
                 self.openMainWindow(bootstrap: bootstrap, launchConfig: config)
+                if !config.useMock { openImportedTabs(bootstrap) }
                 if let live = self.environment.core as? LiveFilemanCore {
                     NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(workspaceDidWake(_:)),
                         name: NSWorkspace.didWakeNotification, object: nil)
@@ -177,22 +178,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func newWindowAction(_ sender: Any?) {
         guard let bootstrap else { return }
+        let origin = mainWindowController?.currentFolder
+        var config = launchConfig
+        config.windowSession = nil
         guard let live = environment.core as? LiveFilemanCore else {
-            openMainWindow(bootstrap: bootstrap, launchConfig: launchConfig)
+            var initial = bootstrap
+            if let origin { initial.defaultLeft = origin }
+            openMainWindow(bootstrap: initial, launchConfig: config)
             return
         }
         Task {
             let current = (try? await live.workspace()) ?? bootstrap
             self.bootstrap = current
-            openMainWindow(bootstrap: current, launchConfig: launchConfig)
+            var initial = current
+            if let origin, current.devices.contains(where: { $0.id == origin.deviceId }) {
+                initial.defaultLeft = origin
+            }
+            openMainWindow(bootstrap: initial, launchConfig: config)
         }
+    }
+
+    private func openImportedTabs(_ bootstrap: WorkspaceBootstrap) {
+        let key = "fileman.pendingLegacyTabs"
+        guard let data = UserDefaults.standard.data(forKey: key) else { return }
+        var config = launchConfig
+        config.windowSession = data
+        openMainWindow(bootstrap: bootstrap, launchConfig: config)
+        UserDefaults.standard.removeObject(forKey: key)
     }
 
     @objc private func importLegacy(_ sender: Any?) {
         guard let live = environment?.core as? LiveFilemanCore else { return }
         Task {
             if await ElectronImport.present(live, automatic: false) {
-                if let updated = try? await live.workspace() { bootstrap = updated }
+                if let updated = try? await live.workspace() {
+                    bootstrap = updated
+                    openImportedTabs(updated)
+                }
                 buildMainMenu()
             }
         }
@@ -299,6 +321,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             fileMenu.addItem(FileCommand.compareChecksum.item())
             fileMenu.addItem(FileCommand.findDuplicates.item())
             fileMenu.addItem(FileCommand.analyzeSpace.item())
+            fileMenu.addItem(FileCommand.recursiveSearch.item())
             fileMenu.addItem(FileCommand.searchNames.item(key: "f", modifiers: [.command, .option]))
             fileMenu.addItem(FileCommand.searchContent.item(key: "f", modifiers: [.command, .shift]))
             fileMenu.addItem(FileCommand.compress.item())
@@ -341,6 +364,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         viewMenu.addItem(menuItem(L10n.t("native.menu.grid"), #selector(MainWindowController.showGridAction(_:)), key: "2", modifiers: [.command, .option]))
         viewMenu.addItem(menuItem(L10n.t("filePane.view.columns"), #selector(MainWindowController.showColumnsAction(_:)), key: "3", modifiers: [.command, .option]))
         viewMenu.addItem(.separator())
+        let reloadComparison = menuItem(L10n.t("native.cmp.reload"), #selector(MainWindowController.reloadComparison(_:)),
+                                        key: "\u{F708}", modifiers: [])
+        reloadComparison.isHidden = true
+        reloadComparison.allowsKeyEquivalentWhenHidden = true
+        viewMenu.addItem(reloadComparison)
         viewMenu.addItem(menuItem(L10n.t("native.cmp.previousChange"), #selector(MainWindowController.previousChange(_:)), key: "\u{F70A}", modifiers: [.shift]))
         viewMenu.addItem(menuItem(L10n.t("native.cmp.nextChange"), #selector(MainWindowController.nextChange(_:)), key: "\u{F70A}", modifiers: []))
         viewMenu.addItem(menuItem(L10n.t("native.menu.horizontalSplit"), #selector(MainWindowController.toggleHorizontalSplitAction(_:)), key: "d", modifiers: [.command, .option, .shift]))

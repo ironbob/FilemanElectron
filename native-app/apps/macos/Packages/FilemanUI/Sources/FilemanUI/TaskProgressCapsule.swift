@@ -47,7 +47,8 @@ private final class ProgressRingView: NSView {
 private final class TaskProgressControl: NSControl {
     var onPress: (() -> Void)?
     private let ring = ProgressRingView()
-    private let percentLabel = NSTextField(labelWithString: "0%")
+    private let idleIcon = NSImageView()
+    private let percentLabel = NSTextField(labelWithString: "")
     private var isPressed = false
     private var windowObservers: [NSObjectProtocol] = []
 
@@ -60,6 +61,9 @@ private final class TaskProgressControl: NSControl {
         NotificationCenter.default.addObserver(self, selector: #selector(refreshKeyState),
                                                name: .filemanAppearanceDidChange, object: nil)
         ring.translatesAutoresizingMaskIntoConstraints = false
+        idleIcon.translatesAutoresizingMaskIntoConstraints = false
+        idleIcon.image = NSImage(systemSymbolName: "checklist", accessibilityDescription: nil)
+        idleIcon.contentTintColor = .labelColor
         percentLabel.translatesAutoresizingMaskIntoConstraints = false
         percentLabel.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold)
         percentLabel.textColor = .labelColor
@@ -67,17 +71,20 @@ private final class TaskProgressControl: NSControl {
         percentLabel.maximumNumberOfLines = 1
 
         addSubview(ring)
+        addSubview(idleIcon)
         addSubview(percentLabel)
         NSLayoutConstraint.activate([
             ring.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 7),
             ring.centerYAnchor.constraint(equalTo: centerYAnchor),
             ring.widthAnchor.constraint(equalToConstant: 18),
             ring.heightAnchor.constraint(equalToConstant: 18),
+            idleIcon.centerXAnchor.constraint(equalTo: ring.centerXAnchor),
+            idleIcon.centerYAnchor.constraint(equalTo: ring.centerYAnchor),
             percentLabel.leadingAnchor.constraint(equalTo: ring.trailingAnchor, constant: 5),
             percentLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -9),
             percentLabel.centerYAnchor.constraint(equalTo: centerYAnchor)
         ])
-        toolTip = L10n.t("tasks.drawer.openTip")
+        setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityLabel(L10n.t("tasks.drawer.title"))
         setAccessibilityHelp(L10n.t("tasks.drawer.openTip"))
@@ -91,11 +98,15 @@ private final class TaskProgressControl: NSControl {
     override var intrinsicContentSize: NSSize { NSSize(width: 74, height: 26) }
 
     func update(progress: Double, runningCount: Int) {
+        let idle = runningCount == 0
+        ring.isHidden = idle
+        idleIcon.isHidden = !idle
         ring.progress = progress
-        percentLabel.stringValue = Format.percent(progress)
-        let description = L10n.t("tasks.badge.progress", ["percent": "\(Int((progress * 100).rounded()))"])
+        percentLabel.alignment = idle ? .center : .right
+        percentLabel.stringValue = idle ? L10n.t("tasks.drawer.title") : Format.percent(progress)
+        let description = idle ? L10n.t("tasks.drawer.title")
+            : L10n.t("tasks.badge.progress", ["percent": "\(Int((progress * 100).rounded()))"])
         setAccessibilityLabel(description)
-        toolTip = L10n.t("tasks.drawer.openTip")
     }
 
     override func viewDidMoveToWindow() {
@@ -208,19 +219,18 @@ public final class TaskProgressCapsule: NSGlassEffectView {
 
     public override var intrinsicContentSize: NSSize { NSSize(width: 74, height: 26) }
 
+    func setDrawerVisible(_ visible: Bool) {
+        let hint = L10n.t(visible ? "tasks.drawer.closeTip" : "tasks.drawer.openTip")
+        toolTip = hint
+        control.setAccessibilityHelp(hint)
+    }
+
     public func bind(taskCenter: TaskCenter) {
-        taskCenter.$overallProgress
+        taskCenter.$overallProgress.combineLatest(taskCenter.$runningCount)
+            .removeDuplicates { $0 == $1 }
             .receive(on: RunLoop.main)
-            .sink { [weak self] progress in
-                guard let self else { return }
-                self.control.update(progress: progress, runningCount: self.control.isHidden ? 0 : 1)
-            }
-            .store(in: &cancellables)
-        taskCenter.$runningCount
-            .receive(on: RunLoop.main)
-            .sink { [weak self] count in
-                guard let self else { return }
-                self.control.update(progress: taskCenter.overallProgress, runningCount: count)
+            .sink { [weak self] progress, count in
+                self?.control.update(progress: progress, runningCount: count)
             }
             .store(in: &cancellables)
         control.update(progress: taskCenter.overallProgress, runningCount: taskCenter.runningCount)

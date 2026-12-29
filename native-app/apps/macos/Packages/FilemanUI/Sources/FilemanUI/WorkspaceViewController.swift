@@ -58,7 +58,6 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
     private var overlayTitle: String?
     private var overlaySubtitle: String?
     private var activePreviewHandle: PreviewFileHandle?
-    private var searchTask: Task<Void, Never>?
 
     private var lastSyncedQuery = ""
     private var didEqualizePanes = false
@@ -85,13 +84,13 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
         packageLookup?.cancel()
         NotificationCenter.default.removeObserver(self)
         NSWorkspace.shared.notificationCenter.removeObserver(self)
-        searchTask?.cancel()
         remoteRefresh?.cancel()
         for task in refreshTasks.values { task.cancel() }
         refreshTasks.removeAll()
         directoryObservers.removeAll()
         for tab in tabs {
             tab.tool?.close()
+            tab.cancelSearches()
             tab.left.gitTask?.cancel()
             tab.right.gitTask?.cancel()
             tab.left.loadGeneration += 1
@@ -132,8 +131,9 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
     // MARK: - Session construction
 
     var session: Data? {
-        guard !launchConfig.useMock else { return nil }
-        return try? JSONEncoder().encode(WindowSession(tabs: tabs, index: activeTabIndex))
+        guard !launchConfig.useMock, tabs.indices.contains(activeTabIndex),
+              let saved = WindowSession(tabs: tabs, index: activeTabIndex) else { return nil }
+        return try? JSONEncoder().encode(saved)
     }
 
     private func buildInitialTabs() {
@@ -142,9 +142,18 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
            !saved.tabs.isEmpty, saved.tabs.indices.contains(saved.index) {
             func restore(_ pane: WindowSession.Pane, side: PaneSide) -> PaneState {
                 let path = pane.path
-                let location = PaneLocation(deviceId: "local", path: path)
-                let id = bootstrap.sections.flatMap(\.entries).first { $0.deviceId == "local" && $0.path == path }?.id
+                let device = pane.deviceID ?? "local"
+                let location = PaneLocation(deviceId: device, path: path)
+                let id = bootstrap.sections.flatMap(\.entries).first { $0.deviceId == device && $0.path == path }?.id
                 let state = makePaneState(side: side, location: location, sidebarID: id)
+                state.backStack = pane.back ?? []
+                state.forwardStack = pane.forward ?? []
+                if device != "local", !bootstrap.devices.contains(where: { $0.id == device }) {
+                    state.deviceType = pane.type ?? .ssh
+                    state.capabilities = DeviceCapabilities()
+                    state.loadError = .offline(deviceName: state.deviceName)
+                }
+                state.recursiveSearch = pane.recursiveSearch ?? false
                 state.viewMode = pane.view
                 state.iconPoints = min(128, max(40, pane.iconPoints ?? 64))
                 state.previewWidth = min(900, max(140, pane.previewWidth ?? 360))
@@ -165,7 +174,7 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
             return
         }
         var leftLocation = bootstrap.defaultLeft
-        var leftSidebarID = bootstrap.sections.flatMap(\.entries).first { $0.path == leftLocation.path }?.id
+        var leftSidebarID = bootstrap.sections.flatMap(\.entries).first { $0.deviceId == leftLocation.deviceId && $0.path == leftLocation.path }?.id
 
         if launchConfig.openStress,
            let stress = bootstrap.sections.flatMap(\.entries).first(where: { $0.titleKey == "native.sidebar.stress" }) {
@@ -212,8 +221,8 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
             side: side,
             location: location,
             deviceName: device?.name ?? location.deviceId,
-            deviceType: device?.deviceType ?? .local,
-            capabilities: device?.capabilities ?? .local,
+            deviceType: device?.deviceType ?? (location.deviceId == "local" ? .local : .ssh),
+            capabilities: device?.capabilities ?? (location.deviceId == "local" ? .local : DeviceCapabilities()),
             sidebarID: sidebarID
         )
         if !launchConfig.useMock,
@@ -364,6 +373,7 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
         revealPath: String? = nil
     ) {
         guard !isClosed else { return }
+        state.cancelSearch()
         state.gitTask?.cancel()
         if clearEntries || state.deviceId != "local" || state.git?.directory != state.path {
             state.git = nil
@@ -374,6 +384,8 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
         let path = state.path
         let sort = state.sort
         let query = state.query
+        let collection = state.isCollection && !launchConfig.useMock
+        state.skippedDirectories = 0
         let includeHidden = showHidden || revealPath.map { ($0 as NSString).lastPathComponent.hasPrefix(".") } == true
         state.isLoading = true
         state.loadError = nil
@@ -387,24 +399,29 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
             notifyStateChanged()
         }
 
-        Task { @MainActor [weak self, core] in
+        let load = Task { @MainActor [weak self, core] in
             guard let self else { return }
+            defer { if state.loadGeneration == generation { state.searchTask = nil } }
             let loadStarted = CACurrentMediaTime()
             do {
-                async let listing = core.listDirectory(
-                    deviceId: deviceId,
-                    path: path,
-                    sort: sort,
-                    query: query.isEmpty ? nil : query,
-                    showHidden: includeHidden
-                )
                 async let segments = core.pathSegments(deviceId: deviceId, path: path)
-                let (result, resolvedSegments) = try await (listing, segments)
-                guard state.loadGeneration == generation else {
+                let result: DirectoryListing
+                let skipped: Int
+                if collection, let live = core as? LiveFilemanCore {
+                    (result, skipped) = try await live.searchDirectory(deviceId: deviceId, path: path,
+                        sort: sort, query: query, showHidden: includeHidden)
+                } else {
+                    result = try await core.listDirectory(deviceId: deviceId, path: path, sort: sort,
+                        query: query.isEmpty ? nil : query, showHidden: includeHidden)
+                    skipped = 0
+                }
+                let resolvedSegments = try await segments
+                guard !Task.isCancelled, state.loadGeneration == generation else {
                     if trackStartup { self.startupLoadFinished() }
                     return
                 }
-                if backgroundRefresh && state.didInitialLoad && state.entries == result.entries {
+                state.skippedDirectories = skipped
+                if backgroundRefresh && !collection && state.didInitialLoad && state.entries == result.entries {
                     state.isLoading = false
                     self.refreshGit(state, invalidate: true)
                     return
@@ -448,7 +465,7 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
                 }
                 if trackStartup { self.startupLoadFinished() }
             } catch {
-                guard state.loadGeneration == generation else {
+                guard !Task.isCancelled, state.loadGeneration == generation else {
                     if trackStartup { self.startupLoadFinished() }
                     return
                 }
@@ -456,7 +473,7 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
                 state.git = nil
                 state.loadError = self.mapLoadError(error, state: state)
                 let fallback = try? await core.pathSegments(deviceId: deviceId, path: path)
-                guard state.loadGeneration == generation else {
+                guard !Task.isCancelled, state.loadGeneration == generation else {
                     if trackStartup { self.startupLoadFinished() }
                     return
                 }
@@ -474,6 +491,7 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
                 if trackStartup { self.startupLoadFinished() }
             }
         }
+        if collection { state.searchTask = load }
     }
 
     private func mapLoadError(_ error: Error, state: PaneState) -> PaneLoadError {
@@ -624,6 +642,11 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
         refreshTabStrip()
     }
 
+    func comparisonChanged(_ model: ComparisonModel) {
+        if activeTab.tool === model { updateOverlayTitle(model.title) }
+        refreshTabStrip()
+    }
+
     func pictureChanged(_ model: PictureModel) {
         if activeTab.tool === model { updateOverlayTitle(model.title) }
         refreshTabStrip()
@@ -705,7 +728,9 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
     }
 
     func filePaneDidRequestClearFilter(_ pane: FilePaneViewController) {
+        filePaneDidRequestFocus(pane)
         setSearchQuery("")
+        pane.focusCurrentRepresentation()
     }
 
     func filePaneDidRequestRetry(_ pane: FilePaneViewController) {
@@ -713,15 +738,20 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
         loadState(state, clearEntries: state.entries.isEmpty, resetScroll: true)
     }
 
-    func filePaneDidRequestSwitchPane(_ pane: FilePaneViewController) {
+    func filePaneDidRequestSwitchPane(_ pane: FilePaneViewController) -> Bool {
+        guard activeTab.rightPaneVisible, overlayVC == nil else { return false }
+        filePaneDidRequestFocus(pane)
         switchActivePane()
+        return true
     }
 
     func filePane(_ pane: FilePaneViewController, didRequestViewMode mode: PaneViewMode) {
+        filePaneDidRequestFocus(pane)
         setViewMode(mode)
     }
 
     func filePane(_ pane: FilePaneViewController, didRequestNavigateToSegment segment: PathSegment) {
+        filePaneDidRequestFocus(pane)
         guard let state = stateForPane(pane) else { return }
         let location = NavigationLocation(
             deviceId: state.deviceId,
@@ -740,14 +770,30 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
 
     // MARK: - Navigation API
 
-    func openSidebarTab(_ entry: SidebarEntry, split: Bool) {
+    private func appendTab(_ tab: TabSession) {
+        tab.originID = activeTab.id
+        tabs.append(tab)
+        activeTabIndex = tabs.count - 1
+    }
+
+    func openRecentTab(_ entry: SidebarEntry) {
+        if entry.deviceStatus == .disconnected {
+            newTab()
+            openSidebarEntry(entry)
+        } else {
+            openSidebarTab(entry, split: false)
+        }
+    }
+
+    func openSidebarTab(_ entry: SidebarEntry, split: Bool, source: PaneState? = nil) {
         let current = activeState
         let left = makePaneState(side: .left, location: .init(deviceId: entry.deviceId, path: entry.path), sidebarID: entry.id)
         let right = makePaneState(side: .right, location: .init(deviceId: current.deviceId, path: current.path), sidebarID: current.sidebarID)
+        left.packagePreviews = (source ?? current).packagePreviews
+        right.packagePreviews = current.packagePreviews
         let tab = TabSession(left: left, right: right)
         tab.rightPaneVisible = split
-        tabs.append(tab)
-        activeTabIndex = tabs.count - 1
+        appendTab(tab)
         bindActiveTabAndLoadIfNeeded()
     }
 
@@ -778,7 +824,7 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
                     let workspace = try await live.workspace()
                     NotificationCenter.default.post(name: .filemanMetadataChanged, object: nil)
                     guard state === self.activeState, state.currentLocation == original,
-                          let connected = workspace.sections.flatMap(\.entries).first(where: { $0.id == entry.id }),
+                          let connected = workspace.sections.flatMap(\.entries).first(where: { $0.deviceId == entry.deviceId && $0.deviceStatus == .connected }),
                           connected.deviceStatus == .connected else { return }
                     self.bootstrap = workspace
                     var destination = connected
@@ -823,8 +869,9 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
         let device = bootstrap.devices.first(where: { $0.id == location.deviceId })
         state.deviceId = location.deviceId
         state.deviceName = device?.name ?? location.deviceId
-        if let device { state.deviceType = device.deviceType }
+        state.deviceType = device?.deviceType ?? (location.deviceId == "local" ? .local : .ssh)
         state.capabilities = device?.capabilities ?? DeviceCapabilities()
+        state.scrollOrigin = nil
         state.path = location.path
         state.title = location.title ?? (location.path == "/" ? state.deviceName : (location.path as NSString).lastPathComponent)
         if let sidebarID = location.sidebarID {
@@ -863,7 +910,8 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
                 title: nil,
                 sidebarID: self.bootstrap.sections.flatMap(\.entries).first { $0.deviceId == state.deviceId && $0.path == parent }?.id
             )
-            self.navigate(state: state, to: location, recordHistory: true)
+            let child = original.path.hasSuffix("::") ? String(original.path.dropLast(2)) : original.path
+            self.navigate(state: state, to: location, recordHistory: true, revealPath: child)
         }
     }
 
@@ -914,12 +962,17 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
             openPicture(entry)
             return
         }
-        if ["zip", "7z", "rar"].contains(ext), activeState.deviceType == .local, !activeState.isArchive, !launchConfig.useMock {
-            accessArchive(entry, in: activeState, extract: false)
-        } else if !launchConfig.useMock && (HexWindowStore.accepts(entry) || StructuredModel.accepts(entry) || ["log", "logcat", "pdf"].contains(ext) || DocumentPreview.markdown.contains(ext)) {
+        let localFile = activeState.deviceType == .local && !activeState.isArchive
+        let browserDocument = localFile && ["html", "htm", "xhtml", "shtml"].contains(ext)
+        let unknown = entry.kind == .file && !mediaExtensions.contains(ext) && FileKindRegistry.resolve(entry.name) == nil
+        if ["zip", "7z", "rar"].contains(ext), !launchConfig.useMock {
+            accessArchive(entry, in: activeState, extract: false, tree: !localFile)
+        } else if !launchConfig.useMock && !browserDocument &&
+            (HexWindowStore.accepts(entry) || StructuredModel.accepts(entry) || LogModel.accepts(entry) ||
+             unknown || ["log", "logcat", "pdf"].contains(ext) || DocumentPreview.markdown.contains(ext)) {
             if let index = activeState.entries.indexes(matching: [entry.path]).first {
                 pane(for: activeState)?.selectEntry(at: index)
-                run(.preview)
+                preview()
             }
         } else if mediaExtensions.contains(ext) {
             openMedia(deviceId: activeState.deviceId, path: entry.path, title: entry.name)
@@ -927,7 +980,7 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
             if let index = activeState.entries.firstIndex(where: { $0.path == entry.path }) {
                 pane(for: activeState)?.selectEntry(at: index)
             }
-            run(.preview)
+            preview()
         } else if ext == "log" && launchConfig.useMock {
             openLogPOC(entryName: entry.name, autoBenchmark: false, notifyReady: false)
         } else if !launchConfig.useMock && activeState.deviceType == .local {
@@ -937,21 +990,31 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
 
     // MARK: - Toolbar actions
 
+    func toggleRecursiveSearch() {
+        let state = activeState
+        state.recursiveSearch.toggle()
+        if !state.query.isEmpty { loadState(state, clearEntries: true, resetScroll: true) }
+        onActiveQuerySync?(state.query)
+        notifyStateChanged()
+    }
+
     func setSearchQuery(_ raw: String) {
         guard overlayVC == nil else { return }
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         let state = activeState
         guard state.query != trimmed else { return }
+        state.cancelSearch()
+        state.loadGeneration += 1
         state.query = trimmed
         state.select(rows: [])
-        searchTask?.cancel()
         if trimmed.isEmpty {
             loadState(state, clearEntries: false, resetScroll: true)
         } else {
-            searchTask = Task { @MainActor [weak self] in
+            state.searchTask = Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .milliseconds(120))
                 guard !Task.isCancelled, let self, self.tabs.contains(where: { $0.left === state || $0.right === state })
                 else { return }
+                state.searchTask = nil
                 self.loadState(state, clearEntries: false, resetScroll: true)
             }
         }
@@ -989,20 +1052,36 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
 
     func toggleDualPane() {
         guard overlayVC == nil else { return }
-        closeOverlay()
-        activeTab.rightPaneVisible.toggle()
-        dualPaneVC.setRightVisible(activeTab.rightPaneVisible, animated: true)
-        observeVisibleDirectories()
-        if activeTab.rightPaneVisible {
-            if !activeTab.right.isLoading {
-                loadState(activeTab.right, clearEntries: !activeTab.right.didInitialLoad, resetScroll: !activeTab.right.didInitialLoad)
-            }
+        let tab = activeTab
+        if tab.rightPaneVisible {
+            tab.right.cancelSearch()
+            tab.right.gitTask?.cancel()
+            tab.right.loadGeneration += 1
+            tab.right.isLoading = false
+            tab.activeSide = .left
+            tab.rightPaneVisible = false
+            dualPaneVC.setRightVisible(false, animated: true)
+        } else {
+            let source = tab.left
+            let right = makePaneState(side: .right, location: .init(deviceId: source.deviceId, path: source.path,
+                                      title: source.title), sidebarID: source.sidebarID)
+            right.viewMode = source.viewMode
+            right.iconPoints = source.iconPoints
+            right.sort = source.sort
+            right.packagePreviews = source.packagePreviews
+            tab.right = right
+            tab.rightPaneVisible = true
+            tab.activeSide = .right
+            dualPaneVC.rightPane.bind(state: right, resetScroll: true)
+            dualPaneVC.setRightVisible(true, animated: true)
             dualPaneVC.equalizePanesIfNeeded()
-        } else if activeTab.activeSide == .right {
-            activeTab.activeSide = .left
+            loadState(right, clearEntries: true, resetScroll: true)
         }
         updatePaneFocus()
+        observeVisibleDirectories()
+        onActiveQuerySync?(tab.activeState.query)
         notifyStateChanged()
+        focusActivePaneIfWindowAvailable()
     }
 
     func switchActivePane() {
@@ -1021,8 +1100,7 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
         let state = makePaneState(side: .left, location: .init(deviceId: file.deviceID, path: parent), sidebarID: nil)
         let tab = TabSession(left: state, right: makePaneState(side: .right, location: bootstrap.defaultRight, sidebarID: nil))
         tab.rightPaneVisible = false
-        tabs.append(tab)
-        activeTabIndex = tabs.count - 1
+        appendTab(tab)
         bindActiveTabAndLoadIfNeeded(revealPath: file.path)
     }
 
@@ -1032,56 +1110,36 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
                              right: makePaneState(side: .right, location: bootstrap.defaultRight, sidebarID: nil))
         tab.tool = tool
         tab.rightPaneVisible = false
-        tabs.append(tab)
-        activeTabIndex = tabs.count - 1
+        appendTab(tab)
         bindActiveTabAndLoadIfNeeded()
     }
 
-    func returnFromTool() {
-        guard showingTool else { closeOverlay(); return }
-        if tabs.count > 1 {
-            closeActiveTab()
-        } else {
-            guard confirmPictureChanges([activeTab]) else { return }
-            activeTab.tool?.close()
-            activeTab.tool = nil
-            bindActiveTabAndLoadIfNeeded()
+    private func browserTab(from current: PaneState? = nil) -> TabSession {
+        let location = current.map { PaneLocation(deviceId: $0.deviceId, path: $0.path, title: $0.title) }
+            ?? bootstrap.defaultLeft
+        let left = makePaneState(side: .left, location: location, sidebarID: current?.sidebarID)
+        if let current {
+            left.viewMode = current.viewMode
+            left.sort = current.sort
+            left.inlinePreview = current.inlinePreview
+            left.previewWidth = current.previewWidth
+            left.iconPoints = current.iconPoints
+            left.recursiveSearch = current.recursiveSearch
+            left.packagePreviews = current.packagePreviews
         }
+        let tab = TabSession(left: left, right: makePaneState(side: .right, location: bootstrap.defaultRight, sidebarID: nil))
+        tab.rightPaneVisible = false
+        return tab
+    }
+
+    func returnFromTool() {
+        if showingTool { closeActiveTab() }
+        else { closeOverlay() }
     }
 
     func newTab() {
-        closeOverlay()
-        let current = activeState
-        let newLeft = makePaneState(
-            side: .left,
-            location: PaneLocation(deviceId: current.deviceId, path: current.path, title: current.title),
-            sidebarID: current.sidebarID
-        )
-        newLeft.viewMode = current.viewMode
-        newLeft.sort = current.sort
-        newLeft.inlinePreview = current.inlinePreview
-        newLeft.previewWidth = current.previewWidth
-        newLeft.iconPoints = current.iconPoints
-        let newRight = makePaneState(side: .right, location: bootstrap.defaultRight, sidebarID: nil)
-        newRight.sort = current.sort
-        let tab = TabSession(left: newLeft, right: newRight)
-        tab.stacked = activeTab.stacked
-        tab.rightPaneVisible = activeTab.rightPaneVisible
-        tabs.append(tab)
-        activeTabIndex = tabs.count - 1
-
-        dualPaneVC.leftPane.bind(state: newLeft, resetScroll: true)
-        dualPaneVC.rightPane.bind(state: newRight, resetScroll: true)
-        dualPaneVC.setStacked(tab.stacked)
-        dualPaneVC.setRightVisible(tab.rightPaneVisible, animated: false)
-        updatePaneFocus()
-        refreshTabStrip()
-        loadState(newLeft, clearEntries: true, resetScroll: true)
-        if tab.rightPaneVisible {
-            loadState(newRight, clearEntries: true, resetScroll: true)
-        }
-        notifyStateChanged()
-        focusActivePaneIfWindowAvailable()
+        appendTab(browserTab(from: showingTool ? nil : activeState))
+        bindActiveTabAndLoadIfNeeded()
     }
 
     func jumpInHistory(_ id: UUID, steps: Int) {
@@ -1121,30 +1179,59 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
         notifyStateChanged()
     }
 
-    func renameTab(_ id: UUID, reset: Bool = false) {
-        guard let window = view.window, let tab = tabs.first(where: { $0.id == id }) else { return }
-        if reset {
-            tab.alias = nil
-            refreshTabStrip()
-            notifyStateChanged()
-            return
+    func setTabAlias(_ id: UUID, value: String?) {
+        guard let tab = tabs.first(where: { $0.id == id }), value == nil || (!tab.pinned && value != tab.title) else { return }
+        tab.alias = value
+        refreshTabStrip()
+        notifyStateChanged()
+    }
+
+    func openTabInNewWindow(_ id: UUID) {
+        guard let source = tabs.first(where: { $0.id == id }), source.tool == nil,
+              let target = createTabWindow?(bootstrap)?.workspaceViewController else { return }
+        func copyPane(_ pane: PaneState) -> PaneState {
+            if source.id == activeTab.id { self.pane(for: pane)?.saveScroll() }
+            let copy = target.makePaneState(side: pane.side, location: PaneLocation(
+                deviceId: pane.deviceId, path: pane.path, title: pane.title), sidebarID: pane.sidebarID)
+            copy.scrollOrigin = pane.scrollOrigin
+            copy.packagePreviews = pane.packagePreviews
+            copy.viewMode = pane.viewMode
+            copy.sort = pane.sort
+            copy.previewWidth = pane.previewWidth
+            copy.inlinePreview = pane.inlinePreview
+            copy.iconPoints = pane.iconPoints
+            copy.recursiveSearch = pane.recursiveSearch
+            copy.query = pane.query
+            copy.backStack = pane.backStack
+            copy.forwardStack = pane.forwardStack
+            if pane.didInitialLoad {
+                copy.replaceEntries(pane.entries)
+                copy.segments = pane.segments
+                copy.totalCount = pane.totalCount
+                copy.select(rows: pane.selectedRows, primary: pane.primaryRow)
+                copy.rangeAnchor = pane.rangeAnchor
+                copy.didInitialLoad = true
+            }
+            return copy
         }
-        let alert = NSAlert()
-        alert.messageText = L10n.t("native.tabmenu.rename")
-        let input = NSTextField(string: tab.title)
-        input.frame = .init(x: 0, y: 0, width: 300, height: 24)
-        alert.accessoryView = input
-        alert.window.initialFirstResponder = input
-        alert.addButton(withTitle: L10n.t("native.file.confirm"))
-        alert.addButton(withTitle: L10n.t("native.file.cancel"))
-        alert.beginSheetModal(for: window) { [weak self] response in
-            guard let self, response == .alertFirstButtonReturn, self.tabs.contains(where: { $0 === tab }) else { return }
-            let value = input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            tab.alias = value.isEmpty ? nil : value
-            self.refreshTabStrip()
-            self.notifyStateChanged()
+        let copy = TabSession(left: copyPane(source.left), right: copyPane(source.right))
+        copy.stacked = source.stacked
+        copy.rightPaneVisible = source.rightPaneVisible
+        copy.activeSide = source.activeSide
+        copy.alias = source.alias
+        target.replaceInitialTabs(with: copy)
+        target.bindActiveTabAndLoadIfNeeded()
+    }
+
+    private func replaceInitialTabs(with tab: TabSession) {
+        for initial in tabs {
+            initial.tool?.close()
+            initial.cancelSearches()
+            initial.left.loadGeneration += 1
+            initial.right.loadGeneration += 1
         }
-        input.selectText(nil)
+        tabs = [tab]
+        activeTabIndex = 0
     }
 
     func detachTab(_ id: UUID, at point: NSPoint? = nil) {
@@ -1176,18 +1263,13 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
         guard !tabs.contains(where: { $0.id == id }) else { return false }
         // Invalidate completions bound to the old window before transferring the live panes.
         for pane in [moved.left, moved.right] {
+            pane.cancelSearch()
             pane.loadGeneration += 1
             pane.isLoading = false
         }
         source.closeTab(id: id, transferring: true)
         if replaceInitialTabs {
-            for tab in tabs {
-                tab.tool?.close()
-                tab.left.loadGeneration += 1
-                tab.right.loadGeneration += 1
-            }
-            tabs = [moved]
-            activeTabIndex = 0
+            self.replaceInitialTabs(with: moved)
         } else {
             tabs.insert(moved, at: slot)
             activeTabIndex = slot
@@ -1198,23 +1280,35 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
     }
 
     func closeActiveTab() {
-        guard tabs.count > 1 else {
-            NSSound.beep()
-            return
-        }
         closeTab(id: activeTab.id)
     }
 
     private func closeTab(id: UUID, transferring: Bool = false) {
-        guard tabs.count > 1, let index = tabs.firstIndex(where: { $0.id == id }) else { return }
+        guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
+        let closed = tabs[index]
+        guard tabs.count > 1 || (!transferring && closed.tool != nil) else { return }
         if !transferring {
-            guard confirmPictureChanges([tabs[index]]) else { return }
-            tabs[index].tool?.close()
+            guard confirmPictureChanges([closed]) else { return }
+            closed.cancelSearches()
+            closed.tool?.close()
+        }
+        if tabs.count == 1 {
+            tabs = [browserTab()]
+            activeTabIndex = 0
+            bindActiveTabAndLoadIfNeeded()
+            return
         }
         let closingActive = index == activeTabIndex
         tabs.remove(at: index)
+        let origin = closed.originID
+        for tab in tabs where tab.originID == id { tab.originID = nil }
+        if transferring { closed.originID = nil }
         if closingActive {
-            activeTabIndex = min(index, tabs.count - 1)
+            if index == tabs.count, let origin, let previous = tabs.firstIndex(where: { $0.id == origin }) {
+                activeTabIndex = previous
+            } else {
+                activeTabIndex = max(0, index - 1)
+            }
             bindActiveTabAndLoadIfNeeded()
         } else {
             if index < activeTabIndex { activeTabIndex -= 1 }
@@ -1226,10 +1320,11 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
     private func closeOtherTabs(keeping id: UUID) {
         guard tabs.count > 1, let keep = tabs.first(where: { $0.id == id }) else { return }
         let closing = tabs.filter { $0 !== keep && !$0.pinned }
-        guard confirmPictureChanges(closing) else { return }
-        for tab in closing { tab.tool?.close() }
+        let selected = activeTab
+        guard !closing.isEmpty, confirmPictureChanges(closing) else { return }
+        for tab in closing { tab.cancelSearches(); tab.tool?.close() }
         tabs.removeAll { $0 !== keep && !$0.pinned }
-        activeTabIndex = tabs.firstIndex { $0 === keep } ?? 0
+        activeTabIndex = tabs.firstIndex { $0 === selected } ?? tabs.firstIndex { $0 === keep } ?? 0
         bindActiveTabAndLoadIfNeeded()
     }
 
@@ -1238,13 +1333,15 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
         let closing = tabs.dropFirst(index + 1).filter { !$0.pinned }
         guard confirmPictureChanges(closing) else { return }
         let ids = Set(closing.map(\.id))
-        let closingActive = ids.contains(activeTab.id)
-        for tab in closing { tab.tool?.close() }
+        let selected = activeTab
+        let closingActive = ids.contains(selected.id)
+        for tab in closing { tab.cancelSearches(); tab.tool?.close() }
         tabs.removeAll { ids.contains($0.id) }
         if closingActive {
             activeTabIndex = index
             bindActiveTabAndLoadIfNeeded()
         } else {
+            activeTabIndex = tabs.firstIndex { $0 === selected } ?? index
             refreshTabStrip()
             notifyStateChanged()
         }
@@ -1272,18 +1369,18 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
             presentOverlay(tool.controller(in: self), title: tool.title, subtitle: tool.root.path)
             return
         }
-        dualPaneVC.leftPane.bind(state: tab.left, resetScroll: true)
-        dualPaneVC.rightPane.bind(state: tab.right, resetScroll: true)
+        dualPaneVC.leftPane.bind(state: tab.left, resetScroll: !tab.left.didInitialLoad)
+        dualPaneVC.rightPane.bind(state: tab.right, resetScroll: !tab.right.didInitialLoad)
         dualPaneVC.setStacked(tab.stacked)
         dualPaneVC.setRightVisible(tab.rightPaneVisible, animated: false)
         updatePaneFocus()
         refreshTabStrip()
         observeVisibleDirectories()
         if (!tab.left.didInitialLoad || !launchConfig.useMock) && !tab.left.isLoading {
-            loadState(tab.left, clearEntries: !tab.left.didInitialLoad, resetScroll: true, revealPath: revealPath)
+            loadState(tab.left, clearEntries: !tab.left.didInitialLoad, resetScroll: !tab.left.didInitialLoad, revealPath: revealPath)
         }
         if tab.rightPaneVisible && (!tab.right.didInitialLoad || !launchConfig.useMock) && !tab.right.isLoading {
-            loadState(tab.right, clearEntries: !tab.right.didInitialLoad, resetScroll: true)
+            loadState(tab.right, clearEntries: !tab.right.didInitialLoad, resetScroll: !tab.right.didInitialLoad)
         }
         onActiveQuerySync?(tab.activeState.query)
         notifyStateChanged()
@@ -1319,7 +1416,6 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
 
     func closeOverlay() {
         guard let overlayVC else { return }
-        searchTask?.cancel()
         (overlayVC as? OverlayLifecycle)?.overlayWillClose()
         overlayVC.view.removeFromSuperview()
         overlayVC.removeFromParent()
@@ -1357,7 +1453,7 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
         }
     }
 
-    private func openMedia(deviceId: String, path: String, title: String) {
+    func openMedia(deviceId: String, path: String, title: String) {
         Task { @MainActor [weak self, core] in
             guard let self else { return }
             do {

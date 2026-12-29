@@ -82,7 +82,7 @@ struct ComparisonTable: NSViewRepresentable {
         }
         @objc func open() {
             guard let table, rows.indices.contains(table.clickedRow) else { return }
-            model.open(rows[table.clickedRow])
+            model.openFromDirectory(rows[table.clickedRow])
         }
         func menuNeedsUpdate(_ menu: NSMenu) {
             menu.removeAllItems()
@@ -108,7 +108,7 @@ struct ComparisonTable: NSViewRepresentable {
                 }
             }
         }
-        @objc func openSelected() { if let item = model.selected.first { model.open(item) } }
+        @objc func openSelected() { if let item = model.selected.first { model.openFromDirectory(item) } }
         @objc func verify() { model.verify(model.selected) }
         @objc func copyRight() { model.askCopy(toRight:true) }
         @objc func copyLeft() { model.askCopy(toRight:false) }

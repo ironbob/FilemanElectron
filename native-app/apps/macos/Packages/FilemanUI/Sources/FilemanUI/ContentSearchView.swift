@@ -19,7 +19,7 @@ struct ContentSearchView: View {
                     Toggle("Aa", isOn: $model.query.caseSensitive)
                         .toggleStyle(.button).help(L10n.t("grep.caseTip")).accessibilityLabel(L10n.t("grep.caseTip"))
                     Button(L10n.t("grep.search")) { model.start() }
-                        .disabled(model.query.pattern.isEmpty).buttonStyle(.borderedProminent)
+                        .disabled(!model.canSearch).buttonStyle(.borderedProminent)
                         .help(L10n.t("native.grep.rerun"))
                     if model.running { Button(L10n.t("native.file.cancel")) { model.cancel() } }
                 }
@@ -50,7 +50,7 @@ struct ContentSearchView: View {
                 }
             } else {
                 HSplitView {
-                    SearchResults(model: model, paths: model.paths, groups: model.groups).id(model.generation)
+                    SearchResults(model: model, paths: model.paths, groups: model.groups, collapsed: model.collapsed, selected: model.selected).id(model.generation)
                         .frame(minWidth: 225, idealWidth: 400, maxWidth: .infinity, maxHeight: .infinity)
                     context.frame(minWidth: 240, maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -79,13 +79,26 @@ struct ContentSearchView: View {
                             .font(.callout).foregroundStyle(.secondary)
                     }
                     Spacer()
+                    Button(L10n.t("preview.quickLook.openFullPreview")) { model.openHit(hit) }
+                    if model.canEditHit {
+                        Button(L10n.t("native.file.editText")) { model.editHit() }
+                    }
                     Button { model.reveal() } label: {
                         Image(systemName: "folder")
                     }.help(L10n.t("native.dupes.go"))
                 }.padding(10)
                 Divider()
                 if let preview = model.preview {
-                    SearchText(value: preview)
+                    if let fullText = preview.fullText {
+                        SourceReader(name: hit.path, input: .content(fullText), hit: hit, close: {
+                            model.dismissPreview()
+                            focused = true
+                        }) {
+                            SearchText(value: preview)
+                        }.id("\(model.generation)-\(hit.path)-\(hit.line)-\(hit.column)")
+                    } else {
+                        SearchText(value: preview)
+                    }
                 } else {
                     Spacer()
                     if let error = model.previewError { Text(error).padding() }
@@ -135,6 +148,8 @@ private struct SearchResults: NSViewRepresentable {
     let model: ContentSearchModel
     let paths: [String]
     let groups: [String: [ContentHit]]
+    let collapsed: Set<String>
+    let selected: ContentHit?
 
     func makeCoordinator() -> Coordinator { Coordinator(model) }
     func makeNSView(context: Context) -> NSScrollView {
@@ -159,37 +174,64 @@ private struct SearchResults: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let table = scroll.documentView as? NSTableView else { return }
         appearance.theme.styleTable(table)
-        context.coordinator.bind(table, paths, groups)
+        context.coordinator.bind(table, paths, groups, collapsed)
+        if selected == nil, table.selectedRow >= 0 { table.deselectAll(nil) }
     }
 
     @MainActor final class Coordinator: NSObject, NSTableViewDelegate, NSTableViewDataSource {
         let model: ContentSearchModel
         var rows = [(path: String, hit: ContentHit?)]()
+        var collapsed = Set<String>()
         var count = -1
+        var generation: UUID?
+        var updating = false
 
         init(_ model: ContentSearchModel) { self.model = model }
 
-        func bind(_ table: NSTableView, _ paths: [String], _ groups: [String: [ContentHit]]) {
-            guard count != model.count || rows.first?.path != paths.first else { return }
+        func bind(_ table: NSTableView, _ paths: [String], _ groups: [String: [ContentHit]], _ hidden: Set<String>) {
+            guard generation != model.generation || count != model.count || collapsed != hidden ||
+                    rows.first?.path != paths.first else { return }
+            collapsed = hidden
+            updating = true
+            defer { updating = false }
+            let firstLoad = generation != model.generation
+            if firstLoad { table.deselectAll(nil) }
+            generation = model.generation
             count = model.count
             rows.removeAll(keepingCapacity: true)
             for path in paths {
                 rows.append((path, nil))
+                if hidden.contains(path) { continue }
                 for hit in groups[path] ?? [] { rows.append((path, hit)) }
             }
             table.reloadData()
             if let hit = model.selected, let index = rows.firstIndex(where: { $0.hit == hit }) {
                 table.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
-            }
+                if firstLoad { table.scrollRowToVisible(index) }
+            } else { table.deselectAll(nil) }
+        }
+
+        @objc private func toggleGroup(_ button: NSButton) {
+            guard let path = button.toolTip else { return }
+            if !model.collapsed.insert(path).inserted { model.collapsed.remove(path) }
         }
 
         func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
         func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { rows[row].hit != nil }
         func tableView(_ tableView: NSTableView, isGroupRow row: Int) -> Bool { rows[row].hit == nil }
 
+        func tableViewSelectionDidChange(_ notification: Notification) {
+            guard !updating, let table = notification.object as? NSTableView,
+                  rows.indices.contains(table.selectedRow), let hit = rows[table.selectedRow].hit,
+                  model.selected != hit else { return }
+            model.show(hit)
+        }
+
         @objc func choose(_ table: NSTableView) {
-            let index = table.clickedRow >= 0 ? table.clickedRow : table.selectedRow
-            if rows.indices.contains(index), let hit = rows[index].hit { model.show(hit) }
+            let row = table.clickedRow >= 0 ? table.clickedRow : table.selectedRow
+            guard rows.indices.contains(row), let hit = rows[row].hit else { return }
+            if model.selected != hit || model.previewError != nil { model.show(hit) }
+            model.openHit(hit)
         }
 
         func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
@@ -213,9 +255,18 @@ private struct SearchResults: NSViewRepresentable {
                 label.lineBreakMode = .byTruncatingTail
             } else {
                 let base = model.root.path == "/" ? "/" : model.root.path + "/"
-                label.stringValue = path.hasPrefix(base) ? String(path.dropFirst(base.count)) : path
-                label.lineBreakMode = .byTruncatingMiddle
-                label.font = .systemFont(ofSize: 12, weight: .semibold)
+                let name = path.hasPrefix(base) ? String(path.dropFirst(base.count)) : path
+                let button = NSButton(title: name + "   (" + String(model.groups[path]?.count ?? 0) + ")",
+                                      target: self, action: #selector(toggleGroup(_:)))
+                button.isBordered = false
+                button.alignment = .left
+                button.imagePosition = .imageLeading
+                button.image = NSImage(systemSymbolName: collapsed.contains(path) ? "chevron.right" : "chevron.down",
+                                       accessibilityDescription: nil)
+                button.toolTip = path
+                button.cell?.lineBreakMode = .byTruncatingMiddle
+                button.font = .systemFont(ofSize: 12, weight: .semibold)
+                return button
             }
             return label
         }

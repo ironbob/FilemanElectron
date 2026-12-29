@@ -60,24 +60,52 @@ final class HexWindowStore {
         size = length
     }
 
-    func find(_ pattern: Data, after cursor: UInt64?) async throws -> UInt64? {
-        guard !pattern.isEmpty, pattern.count <= 4096, size >= pattern.count else { return nil }
+    func readSelection(_ range: Range<UInt64>) async throws -> Data {
         let run = try core.beginTool()
-        let start = min(size, cursor.map { $0 + 1 } ?? 0)
-        let overlap = UInt64(pattern.count - 1)
+        var data = Data()
+        var start = range.lowerBound
         var expected = version
-        for region in [start..<size, 0..<min(size, start + overlap)] where !region.isEmpty {
-            var base = region.lowerBound
-            while base < region.upperBound {
+        while start < range.upperBound {
+            try Task.checkCancellation()
+            let length = min(range.upperBound - start, Self.capacity)
+            let chunk = try await run.readChunk(file: file, size: size, offset: start,
+                                                length: UInt32(length), modified: expected)
+            guard chunk.offset == start, chunk.data.count == length, !closed else {
+                throw CoreError.io("Incomplete byte window")
+            }
+            expected = chunk.modified
+            data.append(chunk.data)
+            start += length
+        }
+        return data
+    }
+
+    func find(_ pattern: Data, after cursor: UInt64?) async throws -> UInt64? {
+        try await find(BytePattern(pattern), after: cursor, backwards: false)
+    }
+
+    func find(_ pattern: BytePattern, after cursor: UInt64?, backwards: Bool) async throws -> UInt64? {
+        guard pattern.count > 0, pattern.count <= 4096, size >= pattern.count else { return nil }
+        let run = try core.beginTool()
+        let overlap = UInt64(pattern.count - 1)
+        // Split candidate start positions, then extend each read by the tail of the pattern.
+        let end = size - overlap
+        let start = backwards ? min(end, cursor ?? end) : min(end, cursor.map { $0 + 1 } ?? 0)
+        let regions = backwards ? [0..<start, start..<end] : [start..<end, 0..<start]
+        var expected = version
+        for region in regions {
+            var low = region.lowerBound, high = region.upperBound
+            while low < high {
                 try Task.checkCancellation()
-                let count = min(Self.capacity, region.upperBound - base)
-                if count <= overlap { break }
+                let positions = min(Self.capacity - overlap, high - low)
+                let base = backwards ? high - positions : low
+                let count = positions + overlap
                 let chunk = try await run.readChunk(file: file, size: size, offset: base,
                                                     length: UInt32(count), modified: expected)
                 guard chunk.offset == base, chunk.data.count == count else { throw CoreError.io("Incomplete byte window") }
                 expected = chunk.modified
-                if let range = chunk.data.range(of: pattern) { return base + UInt64(range.lowerBound) }
-                base += count - overlap
+                if let range = pattern.range(in: chunk.data, backwards: backwards) { return base + UInt64(range.lowerBound) }
+                if backwards { high = base } else { low += positions }
             }
         }
         return nil
@@ -142,5 +170,62 @@ final class HexWindowStore {
         reset()
         message = inspectionError(error)
         didChange?()
+    }
+}
+
+/// A mask bit is clear only for a wildcard nibble. Text searches always match exact UTF-8 bytes.
+struct BytePattern: Sendable {
+    let bytes: Data
+    private let mask: [UInt8]
+    var count: Int { bytes.count }
+
+    init(_ data: Data) {
+        bytes = data
+        mask = []
+    }
+
+    init?(_ input: String) {
+        if input.count >= 2 && input.first == "\"" && input.last == "\"" {
+            let text = Data(input.dropFirst().dropLast().utf8)
+            guard !text.isEmpty else { return nil }
+            self.init(text)
+            return
+        }
+        let digits = input.filter { !$0.isWhitespace }
+        guard !digits.isEmpty, digits.count.isMultiple(of: 2), digits.count <= 131072 else { return nil }
+        var data = Data(), masks = [UInt8]()
+        var byte: UInt8 = 0, bits: UInt8 = 0
+        for (i, char) in digits.enumerated() {
+            byte <<= 4
+            bits <<= 4
+            if char != "?" {
+                guard let nibble = char.hexDigitValue else { return nil }
+                byte |= UInt8(nibble)
+                bits |= 15
+            }
+            if i % 2 == 1 { data.append(byte); masks.append(bits) }
+        }
+        self.init(data, masks: masks.contains(where: { $0 != 255 }) ? masks : [])
+    }
+
+    private init(_ data: Data, masks: [UInt8]) {
+        bytes = data
+        mask = masks
+    }
+
+    func range(in data: Data, from start: Int = 0, backwards: Bool = false) -> Range<Int>? {
+        guard count > 0, start >= data.startIndex, data.endIndex - start >= count else { return nil }
+        if mask.isEmpty {
+            return data.range(of: bytes, options: backwards ? .backwards : [], in: start..<data.endIndex)
+        }
+        let end = data.endIndex - count
+        var offset = backwards ? end : start
+        while offset >= start && offset <= end {
+            if mask.indices.allSatisfy({ data[offset + $0] & mask[$0] == bytes[$0] }) {
+                return offset..<(offset + count)
+            }
+            offset += backwards ? -1 : 1
+        }
+        return nil
     }
 }

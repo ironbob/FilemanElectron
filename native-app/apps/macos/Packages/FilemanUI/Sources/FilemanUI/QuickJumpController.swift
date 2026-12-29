@@ -172,12 +172,30 @@ private final class QuickJumpListTableView: NSTableView {
 private final class QuickJumpPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+    var dismiss: (() -> Void)?
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let mods = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        let key = event.charactersIgnoringModifiers?.lowercased()
+        if (mods == .command && (key == "p" || key == "k")) || (mods == [.command, .shift] && key == "p") {
+            dismiss?()
+            return true
+        }
+        if mods == .command, let key, ["t", "w", "1", "2", "3", "4", "5", "6", "7", "8", "9"].contains(key) {
+            return true
+        }
+        if mods == [.command, .shift], let key, ["t", "[", "]", "{", "}"].contains(key) { return true }
+        return super.performKeyEquivalent(with: event)
+    }
 }
 
 @MainActor
 final class QuickJumpContentController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate, NSWindowDelegate {
     let core: FilemanCoreClient
     var commands: [QuickJumpCommand] = []
+    var deviceID = "local"
+    private let issueLabel = NSTextField(labelWithString: "")
+    private var validation: Task<Void, Never>?
     var onNavigate: ((QuickJumpSuggestion) -> Void)?
     var onCancel: (() -> Void)?
 
@@ -260,7 +278,7 @@ final class QuickJumpContentController: NSViewController, NSTableViewDataSource,
         tableView.dataSource = self
         tableView.delegate = self
         tableView.target = self
-        tableView.doubleAction = #selector(activateSelected)
+        tableView.action = #selector(activateClicked)
         tableView.onCancel = { [weak self] in self?.onCancel?() }
         tableView.onActivate = { [weak self] in self?.activateSelected() }
         tableView.onMoveSelection = { [weak self] delta in self?.moveSelection(delta: delta) }
@@ -277,6 +295,11 @@ final class QuickJumpContentController: NSViewController, NSTableViewDataSource,
         contentView.addSubview(separator)
         contentView.addSubview(scrollView)
         contentView.addSubview(emptyLabel)
+        issueLabel.translatesAutoresizingMaskIntoConstraints = false
+        issueLabel.lineBreakMode = .byTruncatingMiddle
+        issueLabel.textColor = .systemRed
+        issueLabel.font = .systemFont(ofSize: 12)
+        contentView.addSubview(issueLabel)
 
         let pad: CGFloat = 14
         NSLayoutConstraint.activate([
@@ -292,7 +315,10 @@ final class QuickJumpContentController: NSViewController, NSTableViewDataSource,
             scrollView.topAnchor.constraint(equalTo: separator.bottomAnchor, constant: 6),
             scrollView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -10),
+            scrollView.bottomAnchor.constraint(equalTo: issueLabel.topAnchor, constant: -4),
+            issueLabel.leadingAnchor.constraint(equalTo: searchField.leadingAnchor),
+            issueLabel.trailingAnchor.constraint(equalTo: searchField.trailingAnchor),
+            issueLabel.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -8),
 
             emptyLabel.centerXAnchor.constraint(equalTo: contentView.centerXAnchor),
             emptyLabel.centerYAnchor.constraint(equalTo: scrollView.centerYAnchor)
@@ -336,6 +362,7 @@ final class QuickJumpContentController: NSViewController, NSTableViewDataSource,
         panel.collectionBehavior = [.transient, .moveToActiveSpace]
         panel.contentViewController = self
         panel.delegate = self
+        panel.dismiss = { [weak self] in self?.onCancel?() }
         self.panel = panel
 
         searchField.stringValue = ""
@@ -349,8 +376,10 @@ final class QuickJumpContentController: NSViewController, NSTableViewDataSource,
 
     func close() {
         searchTask?.cancel()
-        panel?.orderOut(nil)
+        validation?.cancel()
         panel?.delegate = nil
+        panel?.orderOut(nil)
+        panel?.contentViewController = nil
         panel = nil
     }
 
@@ -368,17 +397,45 @@ final class QuickJumpContentController: NSViewController, NSTableViewDataSource,
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let matchedCommands = QuickJumpCommand.ranked(commands, query: trimmed)
         searchTask?.cancel()
-        // A fast Return must never run a stale command from the previous query.
-        suggestions = []
+        resetValidation()
+        let absolute = trimmed.hasPrefix("/") || (deviceID == "local" && trimmed.hasPrefix("~"))
+        var path = trimmed
+        while path.count > 1 && path.hasSuffix("/") { path.removeLast() }
+        let direct: [QuickJumpSuggestion] = absolute && !path.contains("::")
+            ? [.init(id: "direct", kind: .folder, title: path, subtitle: L10n.t("palette.directGo"),
+                     deviceId: deviceID, path: path)] : []
+        if let live = core as? LiveFilemanCore {
+            let saved = live.savedJumpSuggestions(query: "")
+            let history = UserDefaults.standard.array(forKey: "fileman.recentLocations") as? [[String: String]] ?? []
+            var seen = Set<String>()
+            let recent = history.compactMap { place -> QuickJumpSuggestion? in
+                guard let item = saved.first(where: { $0.deviceId == place["deviceId"] && $0.path == place["path"] }),
+                      seen.insert(item.id).inserted else { return nil }
+                let name = (item.path as NSString).lastPathComponent
+                let detail = item.subtitle ?? item.path
+                guard trimmed.isEmpty || name.localizedCaseInsensitiveContains(trimmed) ||
+                        detail.localizedCaseInsensitiveContains(trimmed) else { return nil }
+                return item
+            }
+            let extras = live.savedJumpSuggestions(query: trimmed).filter { $0.kind == .favorite && !seen.contains($0.id) }
+            suggestions = direct + recent + extras
+            rebuildRows(commands: matchedCommands)
+            return
+        }
+        suggestions = direct
         rebuildRows(commands: matchedCommands)
-        let generationQuery = trimmed
         searchTask = Task { @MainActor [weak self, core] in
-            let fetched = await core.quickJumpSuggestions(query: generationQuery)
+            let fetched = await core.quickJumpSuggestions(query: trimmed)
             guard !Task.isCancelled, let self else { return }
-            guard !fetched.isEmpty else { return }
-            self.suggestions = fetched
+            self.suggestions = direct + fetched.filter { direct.isEmpty || $0.kind != .folder }
             self.rebuildRows(commands: matchedCommands)
         }
+    }
+
+    private func resetValidation() {
+        validation?.cancel()
+        validation = nil
+        issueLabel.stringValue = ""
     }
 
     private func rebuildRows(commands: [QuickJumpCommand]) {
@@ -410,15 +467,22 @@ final class QuickJumpContentController: NSViewController, NSTableViewDataSource,
         guard !rows.isEmpty else { return }
         var index = tableView.selectedRow
         if index < 0 { index = delta > 0 ? -1 : rows.count }
-        var candidate = index + delta
-        while candidate >= 0 && candidate < rows.count {
-            if !rows[candidate].isSection {
-                tableView.selectRowIndexes(IndexSet(integer: candidate), byExtendingSelection: false)
-                tableView.scrollRowToVisible(candidate)
+        resetValidation()
+        for _ in rows.indices {
+            index = (index + delta + rows.count) % rows.count
+            if !rows[index].isSection {
+                tableView.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+                tableView.scrollRowToVisible(index)
                 return
             }
-            candidate += delta
         }
+    }
+
+    @objc private func activateClicked() {
+        let index = tableView.clickedRow
+        guard rows.indices.contains(index), !rows[index].isSection else { return }
+        tableView.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+        activateSelected()
     }
 
     @objc private func activateSelected() {
@@ -434,11 +498,29 @@ final class QuickJumpContentController: NSViewController, NSTableViewDataSource,
                 command.perform()
             }
         case .location(let suggestion):
-            onCancel?()
-            DispatchQueue.main.async { [onNavigate] in
-                onNavigate?(suggestion)
+            guard suggestion.id == "direct" else { navigate(suggestion); return }
+            guard validation == nil else { return }
+            validation = Task { [weak self, core] in
+                do {
+                    var target = suggestion
+                    target.path = try await FolderDestination.resolve(suggestion.path, deviceID: suggestion.deviceId, core: core)
+                    target.title = nil
+                    guard !Task.isCancelled, let self, self.selectedID == selected.id else { return }
+                    self.navigate(target)
+                } catch {
+                    guard !Task.isCancelled, let self else { return }
+                    self.validation = nil
+                    self.issueLabel.stringValue = error.localizedDescription
+                    self.searchField.selectText(nil)
+                }
             }
         }
+    }
+
+    private func navigate(_ suggestion: QuickJumpSuggestion) {
+        let action = onNavigate
+        onCancel?()
+        DispatchQueue.main.async { action?(suggestion) }
     }
 
     // MARK: - Search field delegate
@@ -448,6 +530,7 @@ final class QuickJumpContentController: NSViewController, NSTableViewDataSource,
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+        guard !textView.hasMarkedText() else { return false }
         if commandSelector == #selector(NSResponder.moveDown(_:)) {
             moveSelection(delta: 1)
             return true
@@ -511,7 +594,7 @@ final class QuickJumpContentController: NSViewController, NSTableViewDataSource,
             case .recent: symbol = "clock.arrow.circlepath"
             case .folder: symbol = "folder"
             }
-            cell.configure(symbol: symbol, title: title, subtitle: suggestion.path)
+            cell.configure(symbol: symbol, title: title, subtitle: suggestion.subtitle ?? suggestion.path)
             return cell
         }
     }
@@ -527,6 +610,7 @@ final class QuickJumpController: NSWindowController {
         core: FilemanCoreClient,
         parentWindow: NSWindow?,
         commands: [QuickJumpCommand],
+        deviceID: String = "local",
         onNavigate: @escaping (QuickJumpSuggestion) -> Void,
         onClose: @escaping () -> Void
     ) {
@@ -534,6 +618,7 @@ final class QuickJumpController: NSWindowController {
         self.contentController = QuickJumpContentController(core: core)
         self.onClose = onClose
         super.init(window: nil)
+        contentController.deviceID = deviceID
         contentController.commands = commands
         contentController.onNavigate = onNavigate
         contentController.onCancel = { [weak self] in

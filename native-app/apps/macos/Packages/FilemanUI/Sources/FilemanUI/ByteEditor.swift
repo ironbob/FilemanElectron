@@ -88,6 +88,8 @@ struct ByteEditor: View {
     @ObservedObject private var appearance = AppearanceManager.shared
     let file: ToolFile
     let initial: Int
+    var initialQuery: String = ""
+    var initialLength: Int = 1
     let done: (Int?, URL?) -> Void
     private struct Change {
         let start: Int
@@ -98,14 +100,21 @@ struct ByteEditor: View {
     @State private var bytes = Data()
     @State private var undo = [Change]()
     @State private var redo = [Change]()
+    @FocusState private var gridFocused: Bool
+    @State private var highNibble: UInt8?
+    @State private var textInput = false
     @State private var offset = "0"
     @State private var input = ""
     @State private var count = 1
     @State private var mode = 0
+    @State private var replacements = 0
     @State private var message = ""
     @State private var busy = false
     @State private var discarding = false
     @State private var confirming = false
+    @State private var query = ""
+    @State private var replacement = ""
+    @State private var confirmAll = false
     private var cursor: Int? {
         let raw = offset.lowercased()
         guard let n = Int(raw.hasPrefix("0x") ? String(raw.dropFirst(2)) : raw, radix: 16),
@@ -130,28 +139,36 @@ struct ByteEditor: View {
                 if mode == 2 {
                     Stepper("\(count) B", value: $count, in: 1...65536)
                 } else {
-                    TextField("FF 00 A1", text: $input)
+                    Picker("", selection: $textInput) {
+                        Text("Hex").tag(false)
+                        Text("UTF-8").tag(true)
+                    }.pickerStyle(.segmented).frame(width: 120)
+                    TextField(textInput ? "UTF-8" : "FF 00 A1", text: $input)
                 }
                 Button(L10n.t("native.hex.apply")) { apply() }.disabled(draft == nil || cursor == nil)
             }
-            let start = max(0, ((cursor ?? 0) / 16 - 5) * 16)
-            VStack(alignment: .leading, spacing: 4) {
-                ForEach(0..<15, id: \.self) { row in
-                    let base = start + row * 16
-                    HStack(spacing: 4) {
-                        Text(HexGrid.address(UInt64(base))).foregroundStyle(.secondary).frame(width: 83)
-                        ForEach(0..<16, id: \.self) { index in
-                            let pos = base + index
-                            Text(pos < bytes.count ? HexGrid.hex[Int(bytes[pos])] : "  ")
-                                .frame(width: 23)
-                                .background(cursor == pos ? Color(nsColor: appearance.theme.accent).opacity(0.35) : Color.clear)
-                                .contentShape(Rectangle())
-                                .onTapGesture { if pos <= bytes.count { offset = String(pos, radix: 16) } }
-                        }
-                    }
-                }
-            }.font(.system(.body, design:.monospaced)).padding(10).background(Color(nsColor: appearance.theme.surface))
-            if !message.isEmpty { Text(message).foregroundStyle(.red).lineLimit(3).help(message) }
+            HStack {
+                TextField(L10n.t("native.hex.searchHint"), text: $query)
+                TextField(L10n.t("native.hex.into"), text: $replacement)
+                Button(L10n.t("native.hex.replace")) { replace(all: false) }
+                Button(L10n.t("native.hex.replaceAll")) { confirmAll = true }
+            }.disabled(draft == nil)
+            .confirmationDialog(L10n.t("native.hex.replacePrompt"), isPresented: $confirmAll, titleVisibility: .visible) {
+                Button(L10n.t("native.hex.replaceAll")) { replace(all: true) }
+            }
+            byteGrid
+                .focusable()
+                .focused($gridFocused)
+                .onKeyPress(phases: [.down, .repeat]) { key in handleGridKey(key) }
+                .onChange(of: gridFocused) { _, _ in highNibble = nil }
+                .onChange(of: mode) { _, _ in highNibble = nil }
+                .onChange(of: textInput) { _, _ in highNibble = nil }
+                .help(L10n.t("native.hex.gridTip"))
+            if !message.isEmpty {
+                Text(message).foregroundStyle(.red).lineLimit(3).help(message)
+            } else if replacements > 0 {
+                Text(L10n.t("native.hex.replaced", ["count": String(replacements)])).foregroundStyle(.secondary)
+            }
             HStack {
                 Text(Format.bytes(UInt64(bytes.count)))
                 Spacer()
@@ -171,19 +188,155 @@ struct ByteEditor: View {
         .task {
             do {
                 let snapshot = try await ByteDraft.load(file)
+                query = initialQuery
                 draft = snapshot
                 bytes = snapshot.original
                 offset = String(min(bytes.count, initial), radix: 16)
+                count = max(1, min(initialLength, bytes.count - min(bytes.count, initial)))
+                gridFocused = true
             } catch { message = inspectionError(error) }
         }
     }
 
-    private func apply() {
-        guard let cursor, let value = mode == 2 ? Data() : ByteDraft.hex(input) else {
+    private var byteGrid: some View {
+        let start = max(0, ((cursor ?? 0) / 16 - 5) * 16)
+        return VStack(alignment: .leading, spacing: 4) {
+            ForEach(0..<15, id: \.self) { row in
+                let base = start + row * 16
+                HStack(spacing: 4) {
+                    Text(HexGrid.address(UInt64(base))).foregroundStyle(.secondary).frame(width: 83)
+                    ForEach(0..<16, id: \.self) { index in
+                        byteCell(base + index)
+                    }
+                }
+            }
+        }.font(.system(.body, design: .monospaced)).padding(10).background(Color(nsColor: appearance.theme.surface))
+    }
+
+    private func byteCell(_ pos: Int) -> some View {
+        let selected = cursor.map { pos >= $0 && pos < $0 + (mode == 2 ? count : 1) && pos <= bytes.count } ?? false
+        let pending = cursor == pos ? highNibble : nil
+        let value = pending.map { String($0, radix: 16, uppercase: true) + "_" }
+            ?? (pos < bytes.count ? HexGrid.hex[Int(bytes[pos])] : "  ")
+        return Text(value).frame(width: 23)
+            .background(selected ? Color(nsColor: appearance.theme.accent).opacity(0.35) : Color.clear)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                guard pos <= bytes.count else { return }
+                moveCursor(to: pos)
+                gridFocused = true
+            }
+    }
+
+    private func moveCursor(to position: Int) {
+        highNibble = nil
+        offset = String(max(0, min(bytes.count, position)), radix: 16)
+    }
+
+    private func handleGridKey(_ key: KeyPress) -> KeyPress.Result {
+        guard draft != nil, let cursor, !busy else { return .ignored }
+        if key.modifiers.contains(.command) {
+            guard key.characters.lowercased() == "v", mode != 2,
+                  let value = NSPasteboard.general.string(forType: .string) else { return .ignored }
+            input = value
+            apply()
+            return .handled
+        }
+        guard !key.modifiers.contains(.control) else { return .ignored }
+        switch key.key {
+        case .leftArrow: moveCursor(to: cursor - 1)
+        case .rightArrow: moveCursor(to: cursor + 1)
+        case .upArrow: moveCursor(to: cursor - 16)
+        case .downArrow: moveCursor(to: cursor + 16)
+        case .pageUp: moveCursor(to: cursor - 224)
+        case .pageDown: moveCursor(to: cursor + 224)
+        case .home: moveCursor(to: 0)
+        case .end: moveCursor(to: bytes.count)
+        case .delete, .deleteForward:
+            if highNibble != nil { highNibble = nil; return .handled }
+            let start = key.key == .delete && mode != 2 ? cursor - 1 : cursor
+            guard start >= 0 && start < bytes.count else { return .handled }
+            change(at: start, removing: mode == 2 ? count : 1, value: Data())
+        default:
+            guard mode != 2, !key.characters.isEmpty else { return .ignored }
+            if textInput {
+                guard key.characters.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) })
+                    else { return .ignored }
+                write(Data(key.characters.utf8))
+            } else {
+                guard key.characters.count == 1, let digit = key.characters.first?.hexDigitValue else { return .ignored }
+                if let highNibble { write(Data([highNibble * 16 + UInt8(digit)])) }
+                else { highNibble = UInt8(digit) }
+            }
+        }
+        return .handled
+    }
+
+    private func replace(all: Bool) {
+        highNibble = nil
+        func pattern(_ value: String) -> Data? {
+            if value.count >= 2, value.first == "\"", value.last == "\"" {
+                return Data(value.dropFirst().dropLast().utf8)
+            }
+            return ByteDraft.hex(value)
+        }
+        guard let cursor, let find = BytePattern(query),
+              let value = replacement.isEmpty ? Data() : pattern(replacement) else {
             message = L10n.t("native.hex.invalidEdit")
             return
         }
-        let n = mode == 2 ? count : mode == 0 ? value.count : 0
+        var start = all ? 0 : cursor
+        var match = find.range(in: bytes, from: start)
+        if match == nil && !all { match = find.range(in: bytes) }
+        guard let first = match else { message = L10n.t("native.hex.missing"); return }
+        var output = Data()
+        start = first.lowerBound
+        var count = 0
+        while let range = match {
+            guard output.count + range.lowerBound - start + value.count <= ByteDraft.limit else {
+                message = L10n.t("native.hex.invalidEdit")
+                return
+            }
+            output.append(bytes[start..<range.lowerBound])
+            output.append(value)
+            count += 1
+            start = range.upperBound
+            if !all || start == bytes.count { break }
+            match = find.range(in: bytes, from: start)
+        }
+        let range = first.lowerBound..<start
+        guard bytes.count - range.count + output.count <= ByteDraft.limit else {
+            message = L10n.t("native.hex.invalidEdit")
+            return
+        }
+        undo.append(Change(start: range.lowerBound, old: bytes.subdata(in: range), new: output))
+        if undo.count > 200 { undo.removeFirst() }
+        redo.removeAll()
+        bytes.replaceSubrange(range, with: output)
+        offset = String(range.lowerBound + value.count, radix: 16)
+        replacements = count
+        message = ""
+    }
+
+    private func apply() {
+        if mode == 2, let cursor {
+            change(at: cursor, removing: count, value: Data())
+        } else if textInput, !input.isEmpty {
+            write(Data(input.utf8))
+        } else if let value = ByteDraft.hex(input) {
+            write(value)
+        } else {
+            message = L10n.t("native.hex.invalidEdit")
+        }
+    }
+
+    private func write(_ value: Data) {
+        guard let cursor else { return }
+        change(at: cursor, removing: mode == 0 ? value.count : 0, value: value)
+    }
+
+    private func change(at cursor: Int, removing n: Int, value: Data) {
+        highNibble = nil
         guard n <= bytes.count - cursor, bytes.count - n + value.count <= ByteDraft.limit else {
             message = L10n.t("native.hex.invalidEdit")
             return
@@ -194,15 +347,18 @@ struct ByteEditor: View {
         redo.removeAll()
         bytes.replaceSubrange(range, with: value)
         message = ""
+        replacements = 0
         input = ""
         offset = String(cursor + value.count, radix: 16)
     }
 
     private func replay(_ forward: Bool) {
+        highNibble = nil
         guard let change = forward ? redo.popLast() : undo.popLast() else { return }
         let old = forward ? change.old : change.new
         bytes.replaceSubrange(change.start..<(change.start + old.count), with: forward ? change.new : change.old)
         if forward { undo.append(change) } else { redo.append(change) }
+        replacements = 0
         offset = String(change.start, radix: 16)
         message = ""
     }

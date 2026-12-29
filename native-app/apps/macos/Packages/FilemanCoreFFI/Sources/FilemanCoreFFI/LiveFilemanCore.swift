@@ -358,26 +358,85 @@ public final class LiveFilemanCore: FilemanCoreClient {
             }
             let listing = try await FilemanRust.listFiltered(deviceId: deviceId, path: path, sort: sort.rust,
                                                              query: query ?? "", showHidden: showHidden)
-            var dates = [String: Date]()
-            func date(_ raw: String) -> Date {
-                if let value = dates[raw] { return value }
-                let parsed = (try? Date(raw, strategy: .iso8601)) ?? .distantPast
-                dates[raw] = parsed
-                return parsed
-            }
-            let entries = listing.entries.map { raw in
-                let kind: FileKind = switch raw.kind {
-                case .file: .file
-                case .dir: .dir
-                case .symlink: .symlink
-                }
-                return FileEntry(name: raw.name, path: raw.path, kind: kind, size: raw.size,
-                                 modifiedTime: date(raw.modifiedTime), createdTime: raw.createdTime.map(date),
-                                 mode: raw.mode, fileExtension: raw.fileExtension, symlinkTarget: raw.symlinkTarget,
-                                 gitStatus: raw.gitStatus.flatMap { GitStatusBadge(rawValue: String(describing: $0)) },
-                                 colorTags: raw.colorTags.compactMap { FileColorTag(rawValue: String(describing: $0)) })
-            }
+            let entries = Self.decodeEntries(listing.entries)
             return DirectoryListing(directoryPath: listing.directoryPath, entries: entries, totalCount: Int(listing.totalCount))
+        } catch { throw translated(error) }
+    }
+
+    private static func decodeEntries(_ rows: [FilemanRust.FileEntry]) -> [FileEntry] {
+        var dates = [String: Date]()
+        func date(_ raw: String) -> Date {
+            if let value = dates[raw] { return value }
+            let parsed = (try? Date(raw, strategy: .iso8601)) ?? .distantPast
+            dates[raw] = parsed
+            return parsed
+        }
+        return rows.map { raw in
+            let kind: FileKind = switch raw.kind {
+            case .file: .file
+            case .dir: .dir
+            case .symlink: .symlink
+            }
+            return FileEntry(name: raw.name, path: raw.path, kind: kind, size: raw.size,
+                             modifiedTime: date(raw.modifiedTime), createdTime: raw.createdTime.map(date),
+                             mode: raw.mode, fileExtension: raw.fileExtension, symlinkTarget: raw.symlinkTarget,
+                             gitStatus: raw.gitStatus.flatMap { GitStatusBadge(rawValue: String(describing: $0)) },
+                             colorTags: raw.colorTags.compactMap { FileColorTag(rawValue: String(describing: $0)) })
+        }
+    }
+
+    /// Search returns full entries so a result can be opened and operated on by its original path.
+    public func searchDirectory(deviceId: String, path: String, sort: SortSpec, query: String,
+                                showHidden: Bool) async throws -> (listing: DirectoryListing, skipped: Int) {
+        do {
+            var results = [FilemanRust.FileEntry]()
+            var skipped = 0
+            if query.lowercased().hasPrefix("tag:") {
+                let tags = Set(query.dropFirst(4).lowercased().split(separator: ",").compactMap {
+                    FileColorTag(rawValue: $0.trimmingCharacters(in: .whitespaces))
+                })
+                var seen = Set<String>()
+                for tag in FileColorTag.allCases where tags.contains(tag) {
+                    try Task.checkCancellation()
+                    let rows = try await FilemanRust.findFilesByTags(deviceId: deviceId, tag: Self.rustTag(tag))
+                    for entry in rows where seen.insert(entry.path).inserted {
+                        let parts = entry.path.split(separator: "/")
+                        guard !parts.contains(".fileman-recycle-bin"),
+                              showHidden || !parts.contains(where: { $0.hasPrefix(".") }) else { continue }
+                        results.append(entry)
+                    }
+                }
+            } else {
+                let glob = query.contains("*") || query.contains("?") ? query : "*\(query)*"
+                let match = NSPredicate(format: "SELF LIKE[cd] %@", glob)
+                var folders = [path]
+                var visited = Set<String>()
+                while let folder = folders.popLast() {
+                    try Task.checkCancellation()
+                    guard visited.insert(folder).inserted else { continue }
+                    let listing: FilemanRust.DirectoryListing
+                    do {
+                        listing = try await FilemanRust.listFiltered(deviceId: deviceId, path: folder,
+                            sort: sort.rust, query: "", showHidden: showHidden)
+                    } catch {
+                        try Task.checkCancellation()
+                        if folder == path { throw error }
+                        skipped += 1
+                        continue
+                    }
+                    let prefix = folder.hasSuffix("/") ? folder : folder + "/"
+                    for entry in listing.entries {
+                        try Task.checkCancellation()
+                        guard !entry.name.isEmpty, ![".", "..", ".fileman-recycle-bin"].contains(entry.name),
+                              !entry.name.contains("/"), entry.path == prefix + entry.name else { continue }
+                        if entry.kind == .dir, entry.symlinkTarget == nil { folders.append(entry.path) }
+                        if match.evaluate(with: entry.name) { results.append(entry) }
+                    }
+                }
+            }
+            try Task.checkCancellation()
+            let sorted = try await FilemanRust.sortEntries(entries: results, sort: sort.rust)
+            return (DirectoryListing(directoryPath: path, entries: Self.decodeEntries(sorted)), skipped)
         } catch { throw translated(error) }
     }
 
@@ -418,13 +477,18 @@ public final class LiveFilemanCore: FilemanCoreClient {
         }
     }
 
-    public func quickJumpSuggestions(query: String) async -> [QuickJumpSuggestion] {
+    public func savedJumpSuggestions(query: String) -> [QuickJumpSuggestion] {
         let saved = favorites.withLock { $0 }
-        var choices = query.isEmpty ? saved : saved.compactMap { item -> (QuickJumpSuggestion, Int)? in
-            let scores = [item.title ?? "", item.path].compactMap { PaletteMatch.score(query, in: $0) }
+        let ordered = saved.filter { $0.kind == .recent } + saved.filter { $0.kind != .recent }
+        return query.isEmpty ? ordered : ordered.compactMap { item -> (QuickJumpSuggestion, Int)? in
+            let scores = [item.title ?? "", item.path, item.subtitle ?? ""].compactMap { PaletteMatch.score(query, in: $0) }
             guard let best = scores.max() else { return nil }
             return (item, best)
         }.sorted { $0.1 > $1.1 }.map { $0.0 }
+    }
+
+    public func quickJumpSuggestions(query: String) async -> [QuickJumpSuggestion] {
+        var choices = savedJumpSuggestions(query: query)
         if query.hasPrefix("/") || query.hasPrefix("~") {
             let path = (query as NSString).expandingTildeInPath
             if (try? await isDirectory(deviceId: "local", path: path)) == true {
@@ -516,8 +580,15 @@ public final class LiveFilemanCore: FilemanCoreClient {
     }
 
     public func canRetry(_ id: String) -> Bool { FilemanRust.canRetry(taskId: id) }
-    public func retry(_ id: String) async throws -> FileResult {
-        do { return try await completedTask(FilemanRust.retryTask(taskId: id)) }
+    public func retryRequiresPassword(_ id: String) -> Bool { FilemanRust.retryRequiresPassword(taskId: id) }
+
+    public func retry(_ id: String, password: String? = nil) async throws -> FileResult {
+        do {
+            if let password {
+                return try await completedTask(FilemanRust.retryArchiveWithPassword(taskId: id, password: password))
+            }
+            return try await completedTask(FilemanRust.retryTask(taskId: id))
+        }
         catch { throw translated(error) }
     }
 

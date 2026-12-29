@@ -34,7 +34,7 @@ final class DuplicateModel: WorkspaceTool {
         return L10n.t("tabs.title.dupes", ["path": name == "/" ? deviceName : name])
     }
     var running: Bool { worker != nil }
-    var permanent: Bool { root.deviceID != "local" }
+    var permanent: Bool { false }
     var canClean: Bool {
         guard !closed, !running, !cleaning, !selected.isEmpty, let workspace,
               workspace.canWrite(to: root.deviceID, path: root.path),
@@ -163,6 +163,9 @@ final class DuplicateModel: WorkspaceTool {
         let sample = report.groups.lazy.flatMap(\.files).filter { ids.contains($0.id) }.prefix(5)
         alert.informativeText = L10n.t("native.dupes.confirm") + "\n\n" + sample.map(\.path).joined(separator: "\n")
             + (ids.count > sample.count ? "\n…" : "")
+        if root.deviceID != "local" {
+            alert.informativeText = L10n.t("native.file.recycleHint") + "\n\n" + alert.informativeText
+        }
         alert.addButton(withTitle: L10n.t("native.file.cancel")).keyEquivalent = "\r"
         let remove = alert.addButton(withTitle: L10n.t(permanent ? "native.file.delete" : "native.file.trash"))
         remove.hasDestructiveAction = true

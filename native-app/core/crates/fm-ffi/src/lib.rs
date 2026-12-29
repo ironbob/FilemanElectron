@@ -22,8 +22,8 @@ mod install;
 mod operations;
 #[cfg(target_os = "macos")]
 mod packed;
-mod remote_ops;
 mod remote_edit;
+mod remote_ops;
 pub use remote_edit::*;
 mod tools;
 pub use duplicates::*;
@@ -272,10 +272,11 @@ pub async fn list_dir(
 
 #[uniffi::export]
 pub fn archive_root(path: String) -> Result<String, ffi::CoreError> {
-    if ![".zip", ".7z", ".rar", ".apk", ".hap"]
-        .iter()
-        .any(|ext| path.to_ascii_lowercase().ends_with(ext))
-        || model::is_zip_virtual_path(&path)
+    if model::is_zip_virtual_path(&path)
+        || (![".7z", ".rar"]
+            .iter()
+            .any(|ext| path.to_ascii_lowercase().ends_with(ext))
+            && !fm_archive::zip_container(&path))
     {
         return Err(ffi::CoreError::UnsupportedCapability { cap: path });
     }

@@ -448,7 +448,9 @@ final class PaneTableView: NSTableView {
         return contextMenu?(row(at: point))
     }
 
-    var onTab: (() -> Void)?
+    var onTab: (() -> Bool)?
+    var navigateSelection: ((NSEvent) -> Bool)?
+    var pointerSelection: ((Int?, NSEvent) -> Bool)?
     var onOpen: (() -> Void)?
     var onInteraction: (() -> Void)?
     var onColumnArrow: ((Bool) -> Bool)?
@@ -490,6 +492,8 @@ final class PaneTableView: NSTableView {
         endMarquee()
         onInteraction?()
         let point = convert(event.locationInWindow, from: nil)
+        let hit = row(at: point)
+        if pointerSelection?(hit < 0 ? nil : hit, event) == true { return }
         guard event.clickCount == 1, event.modifierFlags.intersection([.shift, .control, .option]).isEmpty,
               canStartMarquee(at: point) else {
             super.mouseDown(with: event)
@@ -516,13 +520,20 @@ final class PaneTableView: NSTableView {
            onColumnArrow?(event.keyCode == 124) == true { return }
         if event.modifierFlags.intersection([.control, .command, .option, .shift]).isEmpty {
             if event.keyCode == 36 || event.keyCode == 76 || event.keyCode == 120 { onCommand?(.rename); return }
-            if event.keyCode == 49 { onCommand?(.preview); return }
+            if event.keyCode == 49 {
+                if locate?(event) != true { onCommand?(.preview) }
+                return
+            }
             if event.keyCode == 117 { onCommand?(.trash); return }
         }
-        if event.keyCode == 48 {
-            onTab?()
+        if event.keyCode == 48, event.modifierFlags.intersection([.command, .option, .control]).isEmpty {
+            if onTab?() != true {
+                if event.modifierFlags.contains(.shift) { window?.selectPreviousKeyView(self) }
+                else { window?.selectNextKeyView(self) }
+            }
             return
         }
+        if navigateSelection?(event) == true { return }
         if event.keyCode == 125 && event.modifierFlags.contains(.command) {
             onOpen?()
             return
@@ -544,22 +555,23 @@ final class PaneCollectionView: NSCollectionView {
         return contextMenu?(indexPathForItem(at: point)?.item ?? -1)
     }
 
-    var onTab: (() -> Void)?
+    var onTab: (() -> Bool)?
+    var navigateSelection: ((NSEvent) -> Bool)?
+    var pointerSelection: ((Int?, NSEvent) -> Bool)?
     var onOpen: (() -> Void)?
     var onInteraction: (() -> Void)?
     var onMagnify: ((CGFloat) -> Void)?
+    var onDoubleClick: ((Int) -> Void)?
 
     override var acceptsFirstResponder: Bool { true }
 
     override func mouseDown(with event: NSEvent) {
         onInteraction?()
-        if event.clickCount == 2 {
-            let point = convert(event.locationInWindow, from: nil)
-            if let indexPath = indexPathForItem(at: point) {
-                selectionIndexPaths = [indexPath]
-                onOpen?()
-                return
-            }
+        let hit = indexPathForItem(at: convert(event.locationInWindow, from: nil))?.item
+        if pointerSelection?(hit, event) == true { return }
+        if event.clickCount == 2, let hit {
+            onDoubleClick?(hit)
+            return
         }
         super.mouseDown(with: event)
     }
@@ -567,13 +579,20 @@ final class PaneCollectionView: NSCollectionView {
     override func keyDown(with event: NSEvent) {
         if event.modifierFlags.intersection([.control, .command, .option, .shift]).isEmpty {
             if event.keyCode == 36 || event.keyCode == 76 || event.keyCode == 120 { onCommand?(.rename); return }
-            if event.keyCode == 49 { onCommand?(.preview); return }
+            if event.keyCode == 49 {
+                if locate?(event) != true { onCommand?(.preview) }
+                return
+            }
             if event.keyCode == 117 { onCommand?(.trash); return }
         }
-        if event.keyCode == 48 {
-            onTab?()
+        if event.keyCode == 48, event.modifierFlags.intersection([.command, .option, .control]).isEmpty {
+            if onTab?() != true {
+                if event.modifierFlags.contains(.shift) { window?.selectPreviousKeyView(self) }
+                else { window?.selectNextKeyView(self) }
+            }
             return
         }
+        if navigateSelection?(event) == true { return }
         if event.keyCode == 125 && event.modifierFlags.contains(.command) {
             onOpen?()
             return

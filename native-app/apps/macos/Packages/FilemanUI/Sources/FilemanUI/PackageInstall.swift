@@ -206,7 +206,7 @@ extension WorkspaceViewController {
             guard let self, !isClosed, !Task.isCancelled, activeState === state, state.currentLocation == location,
                   let window = view.window, window.attachedSheet == nil else { return }
             if browseIfUnavailable && fixed == nil && !targets.contains(where: \.authorized) {
-                accessArchive(entries[0], in: state, extract: false)
+                accessArchive(entries[0], in: state, extract: false, newTab: true)
                 return
             }
             let sheet = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)

@@ -98,6 +98,7 @@ struct CSVTable: NSViewRepresentable {
 }
 
 struct JSONOutline: NSViewRepresentable {
+    var treeAction: Int = 0
     @ObservedObject private var appearance = AppearanceManager.shared
     let document: StructuredFile
     func makeCoordinator() -> Coordinator { Coordinator(document) }
@@ -119,7 +120,12 @@ struct JSONOutline: NSViewRepresentable {
         return scroll
     }
     func updateNSView(_ view: NSScrollView, context: Context) {
-        if let table = view.documentView as? NSTableView { appearance.theme.styleTable(table, striped: true) }
+        guard let table = view.documentView as? NSOutlineView else { return }
+        appearance.theme.styleTable(table, striped: true)
+        guard treeAction != context.coordinator.lastAction else { return }
+        context.coordinator.lastAction = treeAction
+        if treeAction > 0 { table.expandItem(nil, expandChildren: true) }
+        else { table.collapseItem(nil, collapseChildren: true) }
     }
 
     final class Node: NSObject {
@@ -139,6 +145,7 @@ struct JSONOutline: NSViewRepresentable {
     }
 
     @MainActor final class Coordinator: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
+        var lastAction = 0
         let root: Node
         let document: StructuredFile
         init(_ document: StructuredFile) {

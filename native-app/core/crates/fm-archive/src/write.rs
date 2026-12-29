@@ -414,6 +414,19 @@ impl ArchiveEngine {
                 .ok_or_else(|| invalid(first))?
                 .to_owned()
         };
+        // Extraction is additive, including when re-executing a completed task.
+        let output_name = if name.is_none() && parent.join(&output_name).symlink_metadata().is_ok()
+        {
+            (2..=1000)
+                .map(|i| format!("{output_name} {i}"))
+                .find(|leaf| {
+                    !parent.join(leaf).try_exists().unwrap_or(true)
+                        && !parent.join(leaf).is_symlink()
+                })
+                .ok_or_else(|| io_error("No free extraction directory"))?
+        } else {
+            output_name
+        };
         let target = parent.join(&output_name);
         if target.try_exists().map_err(io_error)? || target.is_symlink() {
             return Err(io_error(format!("Already exists: {}", target.display())));

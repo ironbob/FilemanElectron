@@ -241,7 +241,10 @@ extension WorkspaceViewController {
     }
 
     func activatePicture(_ editor: PictureModel) {
-        if let i = tabs.firstIndex(where: { $0.tool === editor }) { activateTab(index: i) }
+        if let i = tabs.firstIndex(where: { $0.tool === editor }) {
+            if tabs[i] !== activeTab { tabs[i].originID = activeTab.id }
+            activateTab(index: i)
+        }
     }
 
     func confirmPictureChanges(_ sessions: [TabSession]) -> Bool {

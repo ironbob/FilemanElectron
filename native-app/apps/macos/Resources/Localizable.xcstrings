@@ -12870,6 +12870,23 @@
         }
       }
     },
+    "native.archive.optionalKey": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "解压密码（可选）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extraction password (optional)"
+          }
+        }
+      }
+    },
     "native.archive.password": {
       "extractionState": "manual",
       "localizations": {
@@ -12917,6 +12934,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Incorrect password. Try again."
+          }
+        }
+      }
+    },
+    "native.archive.retryKey": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "压缩包密码（可选）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archive password (optional)"
           }
         }
       }
@@ -16899,6 +16933,23 @@
         }
       }
     },
+    "native.file.browseArchive": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "作为压缩包浏览"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browse as Archive"
+          }
+        }
+      }
+    },
     "native.file.cancel": {
       "extractionState": "manual",
       "localizations": {
@@ -17082,6 +17133,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Move {count} selected items to the Trash?"
+          }
+        }
+      }
+    },
+    "native.file.confirmTrashSetting": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移到本机废纸篓前确认"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirm before moving to local Trash"
           }
         }
       }
@@ -18140,6 +18208,23 @@
         }
       }
     },
+    "native.file.recursiveSearch": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在子文件夹中搜索"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search Subfolders"
+          }
+        }
+      }
+    },
     "native.file.recycleHint": {
       "extractionState": "manual",
       "localizations": {
@@ -18197,13 +18282,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "启动时恢复上次窗口的本地标签页"
+            "value": "启动时恢复上次窗口的本地和远端标签页"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Restore local tabs from the last window at launch"
+            "value": "Restore local and remote tabs from the last window at launch"
           }
         }
       }
@@ -18289,6 +18374,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Search by Name"
+          }
+        }
+      }
+    },
+    "native.file.showParent": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在新标签页中定位"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show in Enclosing Folder in New Tab"
           }
         }
       }
@@ -18650,6 +18752,23 @@
         }
       }
     },
+    "native.hex.copyLimit": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "单次最多复制 16 MiB 字节"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy up to 16 MiB at a time"
+          }
+        }
+      }
+    },
     "native.hex.delete": {
       "extractionState": "manual",
       "localizations": {
@@ -18718,6 +18837,23 @@
         }
       }
     },
+    "native.hex.gridTip": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点击字节后直接输入，方向键移动，删除键删除，⌘V 粘贴。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click a byte to type, use arrows to navigate, Delete to remove bytes and ⌘V to paste."
+          }
+        }
+      }
+    },
     "native.hex.header": {
       "extractionState": "manual",
       "localizations": {
@@ -18752,19 +18888,53 @@
         }
       }
     },
+    "native.hex.inspectorLimit": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选区超过 256 KiB，仅显示开头内容，不计算 CRC32。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Showing the beginning of a selection larger than 256 KiB. CRC32 is omitted."
+          }
+        }
+      }
+    },
+    "native.hex.into": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "替换为（留空删除）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replace with (empty deletes)"
+          }
+        }
+      }
+    },
     "native.hex.invalid": {
       "extractionState": "manual",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "请输入有效的十六进制偏移量。"
+            "value": "支持十进制、0x 十六进制和相对偏移（如 +32、-0x10）。"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enter a valid hexadecimal offset."
+            "value": "Enter a decimal, 0x hex or relative offset such as +32 or -0x10."
           }
         }
       }
@@ -18871,6 +19041,74 @@
         }
       }
     },
+    "native.hex.replace": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "替换"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replace"
+          }
+        }
+      }
+    },
+    "native.hex.replaceAll": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部替换"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replace All"
+          }
+        }
+      }
+    },
+    "native.hex.replaced": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已替换 {count} 处"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replaced {count} matches"
+          }
+        }
+      }
+    },
+    "native.hex.replacePrompt": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "替换草稿中的全部匹配字节？"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replace all matching bytes in the draft?"
+          }
+        }
+      }
+    },
     "native.hex.retry": {
       "extractionState": "manual",
       "localizations": {
@@ -18911,13 +19149,64 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "十六进制或 \"文本\""
+            "value": "十六进制、4? ?? 或 \"文本\""
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hex or \"text\""
+            "value": "Hex, 4? ?? or \"text\""
+          }
+        }
+      }
+    },
+    "native.info.attributeConfirm": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将修改 {count} 个项目，其中 {existing} 个已有该属性。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This will change {count} items. The attribute exists on {existing} items."
+          }
+        }
+      }
+    },
+    "native.info.attributesDone": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已处理 {count} 项"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Processed {count} items"
+          }
+        }
+      }
+    },
+    "native.info.attributesScope": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅处理所选项目，不递归子目录。写入时会新增或覆盖同名文本属性。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only selected items are affected. Saving adds or overwrites the named text attribute."
           }
         }
       }
@@ -18935,6 +19224,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Audio bitrate"
+          }
+        }
+      }
+    },
+    "native.info.batchAttributes": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "批量管理扩展属性…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manage Extended Attributes…"
           }
         }
       }
@@ -19190,6 +19496,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "{size} · {files} files · {folders} folders"
+          }
+        }
+      }
+    },
+    "native.info.valuesDiffer": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "多个不同的值"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multiple values"
           }
         }
       }
@@ -21852,13 +22175,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "将合并设备、收藏、颜色标签、最近路径、日志配色和筛选收藏，补充尚未设置的界面偏好。最近路径和日志设置从同目录的 Local Storage 读取。保留原文件，不导入密码和私钥。网络设备首次连接时需重新填写凭据。"
+            "value": "将合并设备、收藏、颜色标签、最近路径、日志配色和筛选收藏，补充尚未设置的界面偏好。标签页、导航历史、最近路径、搜索记录和日志设置从同目录的 Local Storage 读取。保留原文件，不导入密码和私钥。网络设备首次连接时需重新填写凭据。"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Merge devices, favorites, tags, recent locations, log schemes and saved filters, and fill in unset preferences. Recent locations and log settings come from the adjacent Local Storage folder. Original files are kept. Passwords and private keys are excluded. Enter credentials on first connection."
+            "value": "Merge devices, favorites, tags, recent locations, log schemes and saved filters, and fill in unset preferences. Tabs, navigation and search history, recent locations and log settings come from the adjacent Local Storage folder. Original files are kept. Passwords and private keys are excluded. Enter credentials on first connection."
           }
         }
       }
@@ -22097,6 +22420,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Loading…"
+          }
+        }
+      }
+    },
+    "native.pane.locate": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "定位“{query}” · {count} 项 · Esc 清除"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Find “{query}” · {count} matches · Esc to clear"
           }
         }
       }
@@ -23291,6 +23631,23 @@
         }
       }
     },
+    "native.search.collection": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜索“{query}” · 跳过 {count} 个目录"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search “{query}” · Skipped {count} folders"
+          }
+        }
+      }
+    },
     "native.search.empty": {
       "extractionState": "manual",
       "localizations": {
@@ -23338,6 +23695,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Search this folder"
+          }
+        }
+      }
+    },
+    "native.search.recursiveHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜索当前目录及子目录"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search this folder and subfolders"
+          }
+        }
+      }
+    },
+    "native.search.tags": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按标签搜索，例如 tag:red,blue"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search tags, e.g. tag:red,blue"
           }
         }
       }
@@ -24039,6 +24430,57 @@
         }
       }
     },
+    "native.source.exportFull": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出全文"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export All"
+          }
+        }
+      }
+    },
+    "native.source.exportLoaded": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出已载入部分"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export Loaded Portion"
+          }
+        }
+      }
+    },
+    "native.source.exportSelection": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出选区"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export Selection"
+          }
+        }
+      }
+    },
     "native.source.go": {
       "extractionState": "manual",
       "localizations": {
@@ -24137,6 +24579,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Could not read the edited text. No changes were saved."
+          }
+        }
+      }
+    },
+    "native.source.readOnly": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只读"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read Only"
           }
         }
       }
@@ -24583,6 +25042,23 @@
         }
       }
     },
+    "native.tabmenu.copyWindow": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在新窗口中打开"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open in New Window"
+          }
+        }
+      }
+    },
     "native.tabmenu.detach": {
       "extractionState": "manual",
       "localizations": {
@@ -24783,6 +25259,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Recently Completed"
+          }
+        }
+      }
+    },
+    "native.tasks.replayHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "沿用原任务参数。失败任务只重试未完成项，已完成任务会重新执行。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use the original settings. Failed jobs retry unfinished items only. Completed jobs run again."
           }
         }
       }

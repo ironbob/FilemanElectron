@@ -10,6 +10,7 @@ private struct SettingsView: View {
     @AppStorage("fileman.showHidden") private var showHidden = false
     @AppStorage("fileman.showPermissions") private var showPermissions = false
     @AppStorage("fileman.defaultView") private var defaultView = PaneViewMode.list.rawValue
+    @AppStorage("fileman.confirmTrash") private var confirmTrash = true
     @AppStorage(SettingsKeys.autoRefresh) private var autoRefresh = true
     @AppStorage(SettingsKeys.alwaysShowTabBar) private var alwaysShowTabBar = false
     @ObservedObject private var languageStore = LanguageStore.shared
@@ -83,6 +84,7 @@ private struct SettingsView: View {
                 Toggle(L10n.t("native.settings.showPermissions"), isOn: $showPermissions)
                 Toggle(L10n.t("native.settings.alwaysShowTabs"), isOn: $alwaysShowTabBar)
                 Toggle(L10n.t("native.file.restoreTabs"), isOn: $restoreTabs)
+                Toggle(L10n.t("native.file.confirmTrashSetting"), isOn: $confirmTrash)
                 Toggle(L10n.t("native.file.autoRefresh"), isOn: $autoRefresh)
             }
 

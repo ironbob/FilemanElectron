@@ -2,6 +2,13 @@ import AppKit
 import FilemanCoreFFI
 import SwiftUI
 
+extension FileEntry {
+    @MainActor var canBrowseArchive: Bool {
+        kind == .file && (FileKindRegistry.resolve(name)?.kind == "zip" ||
+            ["zip", "7z", "rar", "apk", "hap"].contains(fileExtension?.lowercased() ?? ""))
+    }
+}
+
 struct ArchiveOptions {
     var stem: String
     var format = "zip"
@@ -30,6 +37,7 @@ struct ArchiveOptions {
 
 private struct ArchiveSheet: View {
     @State var options: ArchiveOptions
+    let remote: Bool
     let done: (ArchiveOptions?) -> Void
     @FocusState private var editingName: Bool
 
@@ -41,7 +49,7 @@ private struct ArchiveSheet: View {
                         .focused($editingName)
                     Picker(L10n.t("native.archive.format"), selection: $options.format) {
                         Text("ZIP").tag("zip")
-                        Text("7z").tag("7z")
+                        if !remote { Text("7z").tag("7z") }
                     }.pickerStyle(.segmented)
                 } footer: {
                     Text(options.filename).lineLimit(1).truncationMode(.middle)
@@ -81,33 +89,68 @@ extension WorkspaceViewController {
         sheet.title = L10n.t("native.file.compress")
         sheet.isReleasedWhenClosed = false
         let folder = state.path
+        let device = state.deviceId
         let name = paths.count == 1 ? ((paths[0] as NSString).lastPathComponent as NSString).deletingPathExtension :
             L10n.t("native.file.archiveName")
-        let form = ArchiveSheet(options: ArchiveOptions(stem: name)) { [weak self, weak sheet] options in
+        let form = ArchiveSheet(options: ArchiveOptions(stem: name), remote: device != "local") { [weak self, weak sheet] options in
             if let sheet { sheet.sheetParent?.endSheet(sheet) }
-            guard let self, let options, state.path == folder else { return }
-            self.submit(.init(.archive, paths: paths, destination: folder, name: options.filename,
+            guard let self, let options, state.deviceId == device, state.path == folder else { return }
+            self.submit(.init(.archive, deviceID: device, paths: paths, destination: folder, name: options.filename,
                               archivePassword: options.password.isEmpty ? nil : options.password), selectIn: state)
         }
         sheet.contentViewController = NSHostingController(rootView: form)
         parent.beginSheet(sheet)
     }
 
-    func accessArchive(_ entry: FileEntry, in state: PaneState, extract: Bool, tree: Bool = false) {
+    func accessArchive(_ entry: FileEntry, in state: PaneState, extract: Bool, tree: Bool = false,
+                       newTab: Bool = false) {
         guard let live = core as? LiveFilemanCore else { return }
         let location = state.currentLocation
+        let device = state.deviceId
+        let cached = state.isArchive || device != "local" || entry.path.contains("::")
         Task { @MainActor [weak self] in
+            if extract && device != "local" {
+                guard let self, let window = self.view.window, window.attachedSheet == nil else { return }
+                let alert = NSAlert()
+                alert.messageText = L10n.t("native.file.extract")
+                alert.informativeText = entry.name
+                let input = NSSecureTextField(frame: .init(x: 0, y: 0, width: 305, height: 26))
+                input.placeholderString = L10n.t("native.archive.optionalKey")
+                alert.accessoryView = input
+                alert.addButton(withTitle: L10n.t("native.file.confirm"))
+                alert.addButton(withTitle: L10n.t("native.file.cancel"))
+                guard await alert.beginSheetModal(for: window) == .alertFirstButtonReturn,
+                      self.activeState === state, state.currentLocation == location else { return }
+                self.submit(.init(.archive, deviceID: device, paths: [entry.path], destination: state.path,
+                                  archivePassword: input.stringValue.isEmpty ? nil : input.stringValue), selectIn: state)
+                input.stringValue = ""
+                return
+            }
+            var handle: PreviewFileHandle?
+            defer { if let handle { Task { await live.releasePreviewFile(handle) } } }
             var password: String?
             while !Task.isCancelled {
                 do {
-                    try await live.prepareArchive(entry.path, password: password)
+                    if cached && handle == nil {
+                        handle = try await live.resolvePreviewFile(deviceId: device, path: entry.path)
+                    }
+                    let source = handle?.localPath.path ?? entry.path
+                    try await live.prepareArchive(source, password: password)
                     guard let self, !self.isClosed, self.activeState === state, state.currentLocation == location else { return }
                     if extract {
                         self.submit(.init(.archive, paths: [entry.path], destination: state.path), selectIn: state)
                     } else {
-                        let path = try live.archiveRoot(entry.path)
-                        if tree {
-                            self.openTool(FolderContents(root: .init(path: path), title: entry.name))
+                        let path = try live.archiveRoot(source)
+                        if tree || cached {
+                            let tool = FolderContents(root: .init(path: path), title: entry.name)
+                            tool.archiveHandle = handle
+                            handle = nil
+                            self.openTool(tool)
+                            return
+                        }
+                        if newTab {
+                            self.openSidebarTab(.init(id: "archive." + path, kind: .favorite,
+                                                     title: entry.name, deviceId: "local", path: path), split: false)
                             return
                         }
                         self.navigate(state: state, to: .init(deviceId: "local", path: path, title: entry.name,

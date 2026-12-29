@@ -72,12 +72,22 @@ final class MainSplitViewController: NSSplitViewController {
         NotificationCenter.default.removeObserver(self)
     }
 
+    private var savedSidebarWidth: CGFloat {
+        let value = CGFloat(UserDefaults.standard.double(forKey: "fileman.sidebarWidth"))
+        return value > 0 ? min(UITuning.sidebarMaxWidth, max(UITuning.sidebarMinWidth, value)) : UITuning.sidebarPreferredWidth
+    }
+
+    private var savedInspectorWidth: CGFloat {
+        let value = CGFloat(UserDefaults.standard.double(forKey: "fileman.inspectorWidth"))
+        return min(inspectorItem.maximumThickness, max(inspectorItem.minimumThickness, value))
+    }
+
     override func viewDidLayout() {
         super.viewDidLayout()
         guard !didSetInitialWidths, view.bounds.width > 0 else { return }
         didSetInitialWidths = true
-        splitView.setPosition(UITuning.sidebarPreferredWidth, ofDividerAt: 0)
-        let inspectorWidth = inspectorItem.isCollapsed ? 0 : UITuning.inspectorWidth
+        splitView.setPosition(savedSidebarWidth, ofDividerAt: 0)
+        let inspectorWidth = inspectorItem.isCollapsed ? 0 : savedInspectorWidth
         splitView.setPosition(view.bounds.width - inspectorWidth, ofDividerAt: 1)
     }
 
@@ -85,8 +95,8 @@ final class MainSplitViewController: NSSplitViewController {
         super.viewDidAppear()
         if !didSetInitialWidths, view.bounds.width > 0 {
             didSetInitialWidths = true
-            splitView.setPosition(UITuning.sidebarPreferredWidth, ofDividerAt: 0)
-            let inspectorWidth = inspectorItem.isCollapsed ? 0 : UITuning.inspectorWidth
+            splitView.setPosition(savedSidebarWidth, ofDividerAt: 0)
+            let inspectorWidth = inspectorItem.isCollapsed ? 0 : savedInspectorWidth
             splitView.setPosition(view.bounds.width - inspectorWidth, ofDividerAt: 1)
         }
     }
@@ -114,6 +124,14 @@ final class MainSplitViewController: NSSplitViewController {
     }
 
     @objc private func splitDidResize(_ notification: Notification) {
+        if didSetInitialWidths, NSApp.currentEvent?.type == .leftMouseDragged {
+            if !isSidebarCollapsed {
+                UserDefaults.standard.set(Double(sidebarViewController.view.bounds.width), forKey: "fileman.sidebarWidth")
+            }
+            if !isInspectorCollapsed {
+                UserDefaults.standard.set(Double(inspectorViewController.view.bounds.width), forKey: "fileman.inspectorWidth")
+            }
+        }
         onInspectorVisibilityChange?(!isInspectorCollapsed)
     }
 }

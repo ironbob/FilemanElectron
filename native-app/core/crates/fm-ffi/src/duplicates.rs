@@ -64,7 +64,7 @@ impl FileToolRun {
     ) -> Result<Arc<DuplicateScan>, ffi::CoreError> {
         let state = self.state.upgrade().ok_or(ffi::CoreError::Cancelled)?;
         let token = self.run.token();
-        let io = tools::reader(&state, &root)?;
+        let io = remote_ops::endpoint(&state, &root.device_id, &root.path, false)?;
         let mut last = Instant::now();
         let mut previous = None;
         let report = tokio::select! {
@@ -148,7 +148,7 @@ impl DuplicateScan {
     ) -> Result<String, ffi::CoreError> {
         let state = self.state.upgrade().ok_or(ffi::CoreError::Cancelled)?;
         let local = self.root.device_id == LOCAL_DEVICE_ID;
-        if local == permanent || selected.is_empty() {
+        if (local && permanent) || selected.is_empty() {
             return Err(invalid().into());
         }
         let mut chosen: HashSet<_> = selected.iter().copied().collect();
@@ -191,7 +191,7 @@ impl DuplicateScan {
         operations::enqueue_inner(
             state,
             CreateTaskParams {
-                op_type: if local {
+                op_type: if !permanent {
                     ffi::FileOperationType::Recycle
                 } else {
                     ffi::FileOperationType::Delete

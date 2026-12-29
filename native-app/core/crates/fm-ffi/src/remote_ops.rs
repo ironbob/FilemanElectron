@@ -173,6 +173,7 @@ pub(super) async fn prepare(
                     | Op::BatchRename
                     | Op::Recycle
                     | Op::Restore
+                    | Op::Archive
             ))
     {
         return Err(CoreError::UnsupportedCapability {
@@ -285,7 +286,82 @@ async fn tree(
     Ok(all)
 }
 
+// History owns validation metadata only. A retry must use a freshly resolved
+// connection to the same endpoint, and cannot inherit new replacement rights.
+#[derive(Clone)]
+pub(super) struct Replay {
+    from: String,
+    to: String,
+    profiles: Vec<(model::DeviceConfig, Option<String>)>,
+    originals: Vec<FileEntry>,
+    names: Vec<String>,
+    replacements: std::collections::HashMap<String, FileEntry>,
+    local_ids: Vec<fm_transfer::local::SourceIdentity>,
+}
+
+impl Replay {
+    fn profiles(
+        state: &RuntimeState,
+        a: &str,
+        b: &str,
+    ) -> Result<Vec<(model::DeviceConfig, Option<String>)>, CoreError> {
+        Ok(state
+            .storage
+            .connections()?
+            .into_iter()
+            .filter(|c| c.config.id == a || c.config.id == b)
+            .map(|c| (c.config, c.fingerprint))
+            .collect())
+    }
+    pub(super) async fn restore(
+        &self,
+        state: &RuntimeState,
+        op: Op,
+        paths: &[String],
+        dest: Option<&str>,
+        indices: &[usize],
+    ) -> Result<Route, CoreError> {
+        if self.profiles != Self::profiles(state, &self.from, &self.to)? {
+            return Err(failure("Device settings changed since the original task"));
+        }
+        let mut route = prepare(state, op, self.from.clone(), self.to.clone(), paths, dest).await?;
+        for (i, old) in indices.iter().copied().enumerate() {
+            if route.originals.get(i) != self.originals.get(old)
+                || route.local_identities.get(i) != self.local_ids.get(old)
+            {
+                return Err(failure("Source changed since the original task"));
+            }
+        }
+        if op == Op::BatchRename {
+            let names: Vec<_> = indices.iter().map(|&i| self.names[i].clone()).collect();
+            route.rename_targets = rename_plan(state, &self.from, paths, &names)
+                .await?
+                .into_iter()
+                .collect::<Option<Vec<_>>>()
+                .ok_or_else(|| failure("Conflicting rename targets"))?;
+        }
+        route.replacements = self.replacements.clone();
+        Ok(route)
+    }
+}
+
 impl Route {
+    pub(super) fn replay(&self, state: &RuntimeState) -> Result<Replay, CoreError> {
+        Ok(Replay {
+            from: self.from.clone(),
+            to: self.to.clone(),
+            profiles: Replay::profiles(state, &self.from, &self.to)?,
+            originals: self.originals.clone(),
+            names: self
+                .rename_targets
+                .iter()
+                .map(|p| p.rsplit('/').next().unwrap_or_default().to_string())
+                .collect(),
+            replacements: self.replacements.clone(),
+            local_ids: self.local_identities.clone(),
+        })
+    }
+
     pub(super) async fn review(&mut self, parent: &str) -> Result<(Vec<String>, bool), CoreError> {
         let mut collisions = vec![];
         let mut unique = std::collections::HashSet::new();
@@ -646,6 +722,89 @@ impl Route {
         write
     }
 
+    // Keep all archive I/O local to a private scratch directory. Only publish
+    // the finished archive or extracted tree, using the normal exclusive copy.
+    pub(super) async fn archive(
+        &self,
+        state: &RuntimeState,
+        task: &mut FileTaskSnapshot,
+        name: Option<&str>,
+        password: Option<&str>,
+        token: &CancellationToken,
+    ) -> Result<(), CoreError> {
+        let output = task
+            .target_path
+            .clone()
+            .ok_or_else(|| failure("Missing output directory"))?;
+        let scratch = state.previews.temporary_directory()?;
+        let source_dir = scratch.path().join("sources");
+        let result_dir = scratch.path().join("result");
+        std::fs::create_dir(&source_dir).map_err(failure)?;
+        std::fs::create_dir(&result_dir).map_err(failure)?;
+        let mut download = self.clone();
+        download.to = LOCAL_DEVICE_ID.into();
+        download.target = Arc::new(Mac(state.local.clone()));
+        let mut local = task.clone();
+        local.source_paths.clear();
+        for item in &self.originals {
+            check(token)?;
+            let item_now = required(self.source.as_ref(), &item.path).await?;
+            if &item_now != item {
+                return Err(failure("Archive source changed"));
+            }
+            let target = remote_child(
+                source_dir
+                    .to_str()
+                    .ok_or_else(|| failure("Invalid cache"))?,
+                &item.name,
+            )?;
+            let entries = tree(self.source.as_ref(), item_now, token).await?;
+            download.copy(state, task, &entries, &target, token).await?;
+            local.source_paths.push(target);
+        }
+        local.target_path = Some(result_dir.to_string_lossy().into_owned());
+        if name.is_none() && password.is_some() {
+            state.archives.prepare(&local.source_paths[0], password)?;
+        }
+        state
+            .archives
+            .run(&mut local, name, password, token, |progress| {
+                task.progress
+                    .current_file
+                    .clone_from(&progress.progress.current_file);
+                operations::publish(state, task);
+            })?;
+        check(token)?;
+        let generated = local
+            .progress
+            .item_results
+            .first()
+            .and_then(|i| i.target_path.as_ref())
+            .ok_or_else(|| failure("Archive output missing"))?;
+        let mut upload = self.clone();
+        upload.from = LOCAL_DEVICE_ID.into();
+        upload.source = download.target;
+        let result = required(upload.source.as_ref(), generated).await?;
+        let dest = upload
+            .destination(&result, &output, ConflictStrategy::Rename)
+            .await?
+            .ok_or_else(|| failure("Destination conflict"))?;
+        self.target.check_write(&dest)?;
+        let items = tree(upload.source.as_ref(), result, token).await?;
+        upload.copy(state, task, &items, &dest, token).await?;
+        task.progress.current_file_index = task.source_paths.len() as u32;
+        task.progress
+            .item_results
+            .push(model::FileOperationItemResult {
+                source_path: task.source_paths[0].clone(),
+                target_path: Some(dest),
+                status: "completed".into(),
+                error: None,
+                bytes_processed: Some(task.progress.bytes_transferred),
+            });
+        Ok(())
+    }
+
     pub async fn run(
         &self,
         state: &RuntimeState,
@@ -714,6 +873,12 @@ impl Route {
                     }
                     Op::Rename | Op::BatchRename | Op::Recycle | Op::Restore => {
                         if intent == Op::Recycle {
+                            if let Some(checks) = cleanup {
+                                if original.kind != FileKind::File {
+                                    return Err(failure("Duplicate is no longer a file"));
+                                }
+                                checks.check(&path, token).await?;
+                            }
                             dst = Some(recycle_destination(target, &path, &task.id).await?);
                         } else if matches!(intent, Op::BatchRename | Op::Restore) {
                             dst = self.rename_targets.get(index).cloned();

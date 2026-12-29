@@ -163,14 +163,14 @@ private struct ComparisonFileView: View {
                     if viewer.text != nil {
                         Menu(cmp("editText")) {
                             Button(cmp("editLeft")) { viewer.editSide(right: false, merge: false) }
-                                .disabled(viewer.pair.left?.file.deviceID != "local")
+                                .disabled(!viewer.canEdit(right: false))
                             Button(cmp("editRight")) { viewer.editSide(right: true, merge: false) }
-                                .disabled(viewer.pair.right?.file.deviceID != "local")
+                                .disabled(!viewer.canEdit(right: true))
                             Divider()
                             Button(cmp("mergeLeft")) { viewer.editSide(right: false, merge: true) }
-                                .disabled(viewer.pair.left?.file.deviceID != "local")
+                                .disabled(!viewer.canEdit(right: false))
                             Button(cmp("mergeRight")) { viewer.editSide(right: true, merge: true) }
-                                .disabled(viewer.pair.right?.file.deviceID != "local")
+                                .disabled(!viewer.canEdit(right: true))
                         }.disabled(viewer.stale).fixedSize()
                     }
                     if viewer.text?.blocks.isEmpty == false {
@@ -185,7 +185,11 @@ private struct ComparisonFileView: View {
             if let backup = viewer.backup {
                 HStack {
                     Text(cmp("backupSaved") + " " + backup.path).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
-                    Button(cmp("showBackup")) { NSWorkspace.shared.activateFileViewerSelecting([backup]) }
+                    if viewer.backupDevice == "local" {
+                        Button(cmp("showBackup")) { NSWorkspace.shared.activateFileViewerSelecting([backup]) }
+                    } else {
+                        Text(viewer.backupDevice).foregroundStyle(.secondary)
+                    }
                     Button { viewer.backup = nil } label: { Image(systemName: "xmark") }
                 }.font(.caption).padding(.horizontal,12).padding(.bottom,6)
             }

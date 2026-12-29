@@ -151,7 +151,13 @@ pub async fn duplicates(
     let mut sizes: HashMap<u64, Vec<DuplicateFile>> = HashMap::new();
     report(progress, root);
     while let Some(file) = walker.next_entry().await? {
-        if file.kind != FileKind::File || file.size < min_size {
+        if file.kind != FileKind::File
+            || file.size < min_size
+            || file
+                .path
+                .split('/')
+                .any(|part| part == ".fileman-recycle-bin")
+        {
             continue;
         }
         progress.files += 1;

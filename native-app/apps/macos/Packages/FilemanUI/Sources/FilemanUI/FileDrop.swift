@@ -90,6 +90,59 @@ extension WorkspaceViewController {
 @MainActor
 final class FilePathControl: NSPathControl {
     weak var pane: FilePaneViewController?
+    private var components: [NSPathControlItem] = []
+    private var componentWidths: [CGFloat] = []
+    private(set) var hiddenCount = 0
+
+    override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 2 { pane?.editPath(); return }
+        super.mouseDown(with: event)
+    }
+
+    func display(_ items: [NSPathControlItem]) {
+        components = items
+        // Allow for a small icon, separator and the cell's horizontal padding.
+        componentWidths = items.map { ceil($0.attributedTitle.size().width) + 36 }
+        fitPath(force: true)
+    }
+
+    override func layout() {
+        super.layout()
+        fitPath(force: false)
+    }
+
+    private func fitPath(force: Bool) {
+        var start = 0
+        var width = componentWidths.reduce(0, +)
+        if width > bounds.width {
+            width += 36 // collapsed ancestors
+            while start + 1 < components.count && width > bounds.width {
+                width -= componentWidths[start]
+                start += 1
+            }
+        }
+        // Keep a drop target for a long parent when AppKit has space to
+        // truncate its label without taking space from the current folder.
+        if start > 0, start == components.count - 1, width + 72 <= bounds.width { start -= 1 }
+        guard force || start != hiddenCount else { return }
+        hiddenCount = start
+        var visible = Array(components.dropFirst(start))
+        if start > 0 {
+            let more = NSPathControlItem()
+            more.title = "…"
+            more.image = nil
+            visible.insert(more, at: 0)
+        }
+        pathItems = visible
+    }
+
+    // A shortened breadcrumb must resolve to the same destination on click
+    // and drop. The overflow menu itself is never a drop target.
+    func segmentIndex(for item: Int) -> Int? {
+        if hiddenCount > 0 && item == 0 { return nil }
+        return item + max(0, hiddenCount - 1)
+    }
+
     private var highlight = NSRect.zero {
         didSet { if oldValue != highlight { needsDisplay = true } }
     }
@@ -108,7 +161,8 @@ final class FilePathControl: NSPathControl {
         guard let state = pane?.state, !state.isLoading, state.loadError == nil,
               let cell = cell as? NSPathCell, bounds.contains(point),
               let hit = cell.pathComponentCell(at: point, withFrame: bounds, in: self),
-              let index = cell.pathComponentCells.firstIndex(where: { $0 === hit }),
+              let item = cell.pathComponentCells.firstIndex(where: { $0 === hit }),
+              let index = segmentIndex(for: item),
               state.segments.indices.contains(index) else { return nil }
         let segment = state.segments[index]
         guard !segment.isArchiveRoot, !segment.isInsideArchive else { return nil }

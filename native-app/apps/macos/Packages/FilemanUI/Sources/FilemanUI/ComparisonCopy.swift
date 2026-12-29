@@ -45,7 +45,6 @@ extension ComparisonModel {
         if !conflicts.isEmpty {
             alert.addButton(withTitle: cmp("skip"))
             if conflicts.allSatisfy({ item in
-                item.folder.file.deviceID == "local" && item.source.file.deviceID == "local" &&
                 item.source.kind == .file && item.target?.kind == .file && item.target?.name == item.source.name
             }) {
                 let replace = alert.addButton(withTitle: cmp("replace"))
@@ -84,16 +83,26 @@ extension ComparisonModel {
                     }
                     var conflict = strategy == .skip ? ConflictStrategy.skip : .rename
                     if strategy == .overwrite, let target = item.target {
-                        guard orig.file.deviceID == "local", target.file.deviceID == "local",
-                              orig.kind == .file, target.kind == .file, orig.name == target.name,
+                        guard orig.kind == .file, target.kind == .file, orig.name == target.name,
                               try await run.inspectForComparison(target.file) == target else {
                             throw CoreError.io(cmp("changed"))
                         }
                         conflict = .overwrite
                     }
                     affected[item.parent.id] = item.parent
-                    _ = try await core.perform(.init(.copy, deviceID: orig.file.deviceID, targetDeviceID: folder.file.deviceID,
-                                                     paths: [orig.file.path], destination: folder.file.path, conflict: conflict))
+                    let request = FileRequest(.copy, deviceID: orig.file.deviceID, targetDeviceID: folder.file.deviceID,
+                                              paths: [orig.file.path], destination: folder.file.path, conflict: conflict)
+                    if conflict == .overwrite && (request.deviceID != "local" || request.targetDeviceID != "local") {
+                        let review = try await core.reviewTransfer(request)
+                        guard let target = item.target, review.canReplace, review.conflicts == [target.file.path],
+                              try await run.inspectForComparison(target.file) == target,
+                              try await run.inspectForComparison(orig.file) == orig else {
+                            throw CoreError.io(cmp("changed"))
+                        }
+                        _ = try await review.commit(.overwrite)
+                    } else {
+                        _ = try await core.perform(request)
+                    }
                 }
             } catch { failure = inspectionError(error) }
             copying = false

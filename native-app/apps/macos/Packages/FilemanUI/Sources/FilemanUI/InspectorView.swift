@@ -48,13 +48,20 @@ struct InspectorView: View {
                 .foregroundStyle(Color(nsColor: appearance.theme.accent))
             Spacer()
             if taskCenter.canManage {
-                Button { taskCenter.toggleQueue() } label: {
-                    Image(systemName: taskCenter.queuePaused ? "play.fill" : "pause.fill")
+                if taskCenter.hasActiveTasks || taskCenter.queuePaused {
+                    let action = L10n.t(taskCenter.queuePaused ? "native.file.resume" : "native.file.pause")
+                    Button { taskCenter.toggleQueue() } label: {
+                        Image(systemName: taskCenter.queuePaused ? "play.fill" : "pause.fill")
+                            .frame(width: 24, height: 24).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(action)
+                    .help(action)
                 }
-                .buttonStyle(.borderless)
-                .help(L10n.t(taskCenter.queuePaused ? "native.file.resume" : "native.file.pause"))
                 if !taskCenter.completedTasks.isEmpty {
-                    Button { taskCenter.clearHistory() } label: { Image(systemName: "clear") }
+                    Button { taskCenter.clearHistory() } label: {
+                        Image(systemName: "clear").frame(width: 24, height: 24).contentShape(Rectangle())
+                    }
                         .buttonStyle(.borderless).help(L10n.t("native.file.clear"))
                 }
             }
@@ -98,7 +105,7 @@ struct InspectorView: View {
                     CompletedTaskRow(task: task)
                     if taskCenter.canRetry(task) {
                         Button { taskCenter.retry(task) } label: { Image(systemName: "arrow.clockwise") }
-                            .buttonStyle(.plain).help(L10n.t("native.pane.retry"))
+                            .buttonStyle(.plain).help(L10n.t(task.status == .completed ? "tasks.row.reexecute" : "tasks.row.retry"))
                     }
                 }
                 TaskResults(task: task, locate: locate)

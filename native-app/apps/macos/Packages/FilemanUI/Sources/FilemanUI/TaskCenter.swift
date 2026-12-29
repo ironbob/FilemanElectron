@@ -33,14 +33,33 @@ public final class TaskCenter: ObservableObject {
 
     var canManage: Bool { !(core is DemoCoreClient) }
     func canRetry(_ task: FileTaskSnapshot) -> Bool {
-        (task.status == .failed || task.status == .cancelled) && (core as? LiveFilemanCore)?.canRetry(task.id) == true
+        (task.status == .failed || task.status == .cancelled || task.status == .completed) && (core as? LiveFilemanCore)?.canRetry(task.id) == true
     }
 
     func retry(_ task: FileTaskSnapshot) {
         guard let live = core as? LiveFilemanCore, canRetry(task) else { return }
-        submit {
+        let required = live.retryRequiresPassword(task.id)
+        var password: String?
+        if task.status == .completed || task.opType == .appInstall || task.opType == .imageConvert || task.opType == .archive {
+            let question = NSAlert()
+            question.messageText = L10n.t(task.status == .completed ? "tasks.row.reexecute" : "tasks.row.retry")
+            question.informativeText = L10n.t("native.tasks.replayHint") + "\n" + task.sourcePaths.prefix(4).joined(separator: "\n")
+            let field = NSSecureTextField(frame: .init(x: 0, y: 0, width: 310, height: 26))
+            if required || (task.opType == .archive && task.status == .failed) {
+                field.placeholderString = L10n.t(required ? "native.archive.key" : "native.archive.retryKey")
+                question.accessoryView = field
+                question.window.initialFirstResponder = field
+            }
+            question.addButton(withTitle: L10n.t("native.file.cancel"))
+            question.addButton(withTitle: L10n.t("native.file.confirm"))
+            guard question.runModal() == .alertSecondButtonReturn else { return }
+            password = field.stringValue.isEmpty ? nil : field.stringValue
+            field.stringValue = ""
+            if required && password == nil { NSSound.beep(); return }
+        }
+        submit { [password] in
             defer { NotificationCenter.default.post(name: .filemanMetadataChanged, object: nil) }
-            do { _ = try await live.retry(task.id) }
+            do { _ = try await live.retry(task.id, password: password) }
             catch CoreError.cancelled { return }
             catch {
                 let alert = NSAlert()

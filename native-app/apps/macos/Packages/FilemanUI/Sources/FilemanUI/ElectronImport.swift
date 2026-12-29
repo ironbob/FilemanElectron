@@ -14,6 +14,42 @@ public enum ElectronImport {
             .first { FileManager.default.fileExists(atPath: $0.path) }
     }
 
+    @MainActor
+    private static func importTabs(_ rows: [[String: Any]], devices: [Device]) -> Data? {
+        var tabs = [TabSession]()
+        var active = 0
+        for row in rows {
+            let panes = row["panes"] as? [[String: Any]] ?? []
+            func make(_ i: Int, side: PaneSide) -> PaneState? {
+                guard panes.indices.contains(i), let path = panes[i]["path"] as? String,
+                      let id = panes[i]["device"] as? String,
+                      let device = devices.first(where: { $0.id == id }) else { return nil }
+                let pane = PaneState(side: side, location: .init(deviceId: id, path: path),
+                                     deviceName: device.name, deviceType: device.deviceType,
+                                     capabilities: device.capabilities, sidebarID: nil)
+                pane.viewMode = PaneViewMode(rawValue: panes[i]["view"] as? String ?? "") ?? .list
+                let sizes: [String: CGFloat] = ["small": 40, "medium": 64, "large": 96, "xlarge": 128]
+                pane.iconPoints = sizes[panes[i]["grid"] as? String ?? ""] ?? 64
+                func history(_ key: String) -> [NavigationLocation] {
+                    (panes[i][key] as? [String] ?? []).suffix(100).map { .init(deviceId: id, path: $0, title: nil, sidebarID: nil) }
+                }
+                pane.backStack = history("back")
+                pane.forwardStack = history("forward")
+                return pane
+            }
+            guard let left = make(0, side: .left), let right = make(1, side: .right) ?? make(0, side: .right) else { continue }
+            let tab = TabSession(left: left, right: right)
+            tab.rightPaneVisible = panes.count > 1 && panes[1]["device"] as? String == right.deviceId
+            tab.activeSide = tab.rightPaneVisible && panes[1]["active"] as? Bool == true ? .right : .left
+            tab.alias = row["alias"] as? String
+            tab.pinned = row["pinned"] as? Bool ?? false
+            if row["active"] as? Bool == true { active = tabs.count }
+            tabs.append(tab)
+        }
+        guard let session = WindowSession(tabs: tabs, index: active) else { return nil }
+        return try? JSONEncoder().encode(session)
+    }
+
     public static func present(_ core: LiveFilemanCore, automatic: Bool) async -> Bool {
         guard !running else { return false }
         running = true
@@ -68,6 +104,35 @@ public enum ElectronImport {
                defaults.object(forKey: AppearanceManager.defaultsKey) == nil {
                 AppearanceManager.shared.apply(mode)
             }
+            for field in ["sidebarWidth", "inspectorWidth"] {
+                let key = "fileman." + field
+                if let width = report[field] as? Double, width.isFinite && width > 0,
+                   defaults.object(forKey: key) == nil {
+                    defaults.set(width, forKey: key)
+                }
+            }
+            if let hex = report["hexPrefs"] as? [String: Any] {
+                for field in ["bprPref", "fontSize", "inspectorWidth", "showAscii", "inspectorCollapsed"] {
+                    let key = "fileman.hex." + field
+                    guard defaults.object(forKey: key) == nil, let value = hex[field] as? NSNumber else { continue }
+                    defaults.set(value, forKey: key)
+                }
+            }
+            if let widths = report["columnWidths"] as? [String: Any] {
+                for column in ["modified", "size", "kind", "permissions"] {
+                    let key = "fileman.column." + column
+                    if let width = widths[column] as? Double, width.isFinite && width > 0,
+                       defaults.object(forKey: key) == nil {
+                        defaults.set(width, forKey: key)
+                    }
+                }
+            }
+            for (field, prefix) in [("lastAndroid", "android:"), ("lastHarmony", "ohos:")] {
+                let key = "fileman.install." + field
+                if let id = report[field] as? String, defaults.object(forKey: key) == nil {
+                    defaults.set(id.hasPrefix(prefix) ? String(id.dropFirst(prefix.count)) : id, forKey: key)
+                }
+            }
             if let incoming = report["searchHistory"] as? [String] {
                 var queries = defaults.stringArray(forKey: "fileman.searchHistory") ?? []
                 for term in incoming where queries.count < 20 && !term.isEmpty && term.count <= 512 && !queries.contains(term) {
@@ -81,7 +146,26 @@ public enum ElectronImport {
                 recent.append(item)
             }
             defaults.set(Array(recent.prefix(50)), forKey: "fileman.recentLocations")
+            if let confirm = report["confirmDelete"] as? Bool, defaults.object(forKey: "fileman.confirmTrash") == nil {
+                defaults.set(confirm, forKey: "fileman.confirmTrash")
+            }
+            if let tabs = report["tabs"] as? [[String: Any]], !tabs.isEmpty,
+               let devices = try? await core.listDevices(), let session = importTabs(tabs, devices: devices) {
+                if automatic && defaults.data(forKey: SettingsKeys.savedWindow) == nil &&
+                    (defaults.object(forKey: SettingsKeys.restoreTabs) == nil || defaults.bool(forKey: SettingsKeys.restoreTabs)) {
+                    defaults.set(session, forKey: SettingsKeys.savedWindow)
+                    if defaults.object(forKey: SettingsKeys.restoreTabs) == nil { defaults.set(true, forKey: SettingsKeys.restoreTabs) }
+                } else {
+                    defaults.set(session, forKey: "fileman.pendingLegacyTabs")
+                }
+            }
             let library = LogLibrary.shared
+            library.importPreferences(history: report["filterHistory"] as? [String] ?? [], levels: report["levels"] as? [String] ?? [])
+            let selected = report["activeScheme"] as? String
+            if library.data.activeName == nil, let selected,
+               let i = ["builtin-log-levels", "builtin-enhanced"].firstIndex(of: selected), library.presets.indices.contains(i) {
+                library.remember(library.presets[i].id)
+            }
             library.importFilters(report["filters"] as? [String] ?? [])
             var schemes = 0
             var skipped = report["skipped"] as? Int ?? 0
@@ -91,9 +175,15 @@ public enum ElectronImport {
                 do {
                     let data = try JSONSerialization.data(withJSONObject: item)
                     let value = try JSONDecoder().decode(LogScheme.self, from: data)
-                    if !library.data.schemes.contains(where: { $0.scheme == value }) {
-                        try library.save(value)
+                    let importedID: UUID
+                    if let existing = library.data.schemes.first(where: { $0.scheme == value }) {
+                        importedID = existing.id
+                    } else {
+                        importedID = try library.save(value)
                         schemes += 1
+                    }
+                    if let selected, selected == item["id"] as? String, library.data.activeName == nil {
+                        library.remember(importedID)
                     }
                 } catch { skipped += 1 }
             }

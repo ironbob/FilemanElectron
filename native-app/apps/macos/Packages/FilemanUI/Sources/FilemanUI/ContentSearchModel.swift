@@ -14,6 +14,10 @@ final class ContentSearchModel: WorkspaceTool {
     private var reader: Task<Void, Never>?
     private var closed = false
     var query = ContentQuery()
+    var collapsed = Set<String>()
+    var canSearch: Bool {
+        !closed && !running && !query.pattern.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
     private(set) var report: ContentReport?
     private(set) var message: String?
     private(set) var paths = [String]()
@@ -57,13 +61,9 @@ final class ContentSearchModel: WorkspaceTool {
     }
 
     func start() {
-        guard !closed, !query.pattern.isEmpty else { return }
-        cancel()
-        reader?.cancel()
-        reader = nil
-        selected = nil
-        preview = nil
-        previewError = nil
+        guard canSearch else { return }
+        collapsed.removeAll()
+        dismissPreview()
         report = nil
         message = nil
         groups.removeAll()
@@ -99,6 +99,35 @@ final class ContentSearchModel: WorkspaceTool {
     func reveal() {
         guard let selected, let workspace, workspace.activeTab.tool === self else { return }
         workspace.revealToolFile(.init(deviceID: root.deviceID, path: selected.path))
+    }
+
+    var canEditHit: Bool {
+        guard let hit = selected, preview?.fullText != nil, let workspace,
+              let caps = workspace.bootstrap.devices.first(where: { $0.id == root.deviceID })?.capabilities,
+              caps.canRename, caps.canWrite else { return false }
+        return workspace.canWrite(to: root.deviceID, path: hit.path)
+    }
+
+    func openHit(_ hit: ContentHit) {
+        guard !closed, let workspace, workspace.activeTab.tool === self else { return }
+        let entry = FileEntry(name: (hit.path as NSString).lastPathComponent, path: hit.path, kind: .file,
+                              size: hit == selected ? (preview?.fileSize ?? 0) : 0, modifiedTime: .distantPast)
+        workspace.openFilePreview(entry, device: root.deviceID, hit: hit)
+    }
+
+    func editHit() {
+        guard canEditHit, let hit = selected, let window = workspace?.view.window else { return }
+        SourceEditor.present(.init(deviceID: root.deviceID, path: hit.path), in: window, hit: hit) { [weak self] in
+            self?.start()
+        }
+    }
+
+    func dismissPreview() {
+        reader?.cancel()
+        reader = nil
+        selected = nil
+        preview = nil
+        previewError = nil
     }
 
     func show(_ hit: ContentHit) {
@@ -138,11 +167,13 @@ final class ContentSearchModel: WorkspaceTool {
     }
 }
 
-// Read only the window around the selected line. The same LF boundaries and
-// UTF-16 offsets as the Rust scanner are used for source files of every extension.
+// Build a fallback context using the scanner’s LF boundaries and UTF-16 offsets.
+// A complete, decodable snapshot also enables Monaco navigation.
 struct SearchContext: Sendable {
     let text: String
     let selection: NSRange
+    var fileSize: UInt64 = 0
+    var fullText: String? = nil
 
     @concurrent static func read(_ url: URL, hit: ContentHit) async throws -> Self? {
         try Task.checkCancellation()
@@ -194,6 +225,16 @@ struct SearchContext: Sendable {
             }
         }
         guard let selection else { return nil }
-        return SearchContext(text: text, selection: selection)
+        var context = SearchContext(text: text, selection: selection)
+        let size = try file.seekToEnd()
+        context.fileSize = size
+        if size <= 10 * 1024 * 1024 {
+            try Task.checkCancellation()
+            try file.seek(toOffset: 0)
+            if let data = try file.read(upToCount: 10 * 1024 * 1024 + 1), data.count == size {
+                context.fullText = try? TextComparison.decode(data)
+            }
+        }
+        return context
     }
 }

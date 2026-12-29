@@ -92,7 +92,7 @@ final class DirectoryColumn: NSObject, NSTableViewDataSource, NSTableViewDelegat
         super.init()
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
-        scroll.scrollerStyle = .overlay
+        scroll.hasHorizontalScroller = false
         scroll.borderType = .noBorder
         table.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
         column.minWidth = 50

@@ -10,10 +10,83 @@ final class FolderContents: WorkspaceTool {
     let archive: Bool
     let recursive: Bool
     let hidden: Bool
+    var archiveHandle: PreviewFileHandle?
     private weak var workspace: WorkspaceViewController?
     private var worker: Task<Void, Never>?
     private var started = false
     var selected: String?
+    var query = ""
+    private var fullTree = [Row]()
+    private(set) var indexed = false
+    private var directoryCache = [String: [FileEntry]]()
+
+    var visibleRows: [Row] {
+        guard archive, !query.isEmpty, indexed else { return rows }
+        var visible = [Row]()
+        var keepParentAt: Int?
+        for row in fullTree.reversed() {
+            let ancestor = keepParentAt.map { row.depth < $0 } ?? false
+            if ancestor || row.entry.name.localizedCaseInsensitiveContains(query) {
+                visible.append(row)
+                keepParentAt = row.depth == 0 ? nil : row.depth
+            }
+        }
+        return Array(visible.reversed())
+    }
+
+    var summary: String {
+        let files = (indexed ? fullTree : rows).filter { $0.entry.kind == .file }
+        let bytes = files.reduce(UInt64(0)) { $0.addingReportingOverflow($1.entry.size).overflow ? UInt64.max : $0 + $1.entry.size }
+        return "\(files.count) · " + Format.bytes(bytes)
+    }
+
+    func collapseAll() {
+        query = ""
+        rows.removeAll { $0.depth > 0 }
+        expanded.removeAll()
+        if !rows.contains(where: { $0.id == selected }) { selected = nil }
+    }
+
+    func expandAll() {
+        guard indexed else { indexArchive(expanding: true); return }
+        query = ""
+        rows = fullTree
+        expanded = Set(rows.filter { $0.entry.kind == .dir }.map(\.id))
+    }
+
+    func indexArchive(expanding: Bool) {
+        guard !running, !indexed, archive, let core = workspace?.core else { return }
+        message = ""
+        worker = Task {
+            defer { if !Task.isCancelled { worker = nil } }
+            do {
+                var stack = Array(rows.filter { $0.depth == 0 }.reversed())
+                var all = [Row]()
+                var visited = Set<String>()
+                while let row = stack.popLast() {
+                    try Task.checkCancellation()
+                    guard visited.insert(row.id).inserted else { continue }
+                    all.append(row)
+                    if row.entry.kind == .dir {
+                        if directoryCache[row.id] == nil {
+                            let next = try await core.listDirectory(deviceId: root.deviceID, path: row.id,
+                                sort: .init(), query: nil, showHidden: true)
+                            try Task.checkCancellation()
+                            directoryCache[row.id] = Array(next.entries)
+                        }
+                        for item in (directoryCache[row.id] ?? []).reversed() {
+                            stack.append(Row(entry: item, depth: row.depth + 1))
+                        }
+                    }
+                }
+                fullTree = all
+                indexed = true
+                if expanding { expandAll() }
+            } catch {
+                if !Task.isCancelled { message = inspectionError(error) }
+            }
+        }
+    }
     private(set) var rows = [Row]()
     private(set) var expanded = Set<String>()
     private(set) var message = ""
@@ -55,6 +128,10 @@ final class FolderContents: WorkspaceTool {
 
     func close() {
         cancel()
+        if let archiveHandle, let core = workspace?.core {
+            self.archiveHandle = nil
+            Task { await core.releasePreviewFile(archiveHandle) }
+        }
         workspace = nil
     }
 
@@ -63,6 +140,10 @@ final class FolderContents: WorkspaceTool {
         cancel()
         started = true
         rows = []
+        fullTree = []
+        indexed = false
+        directoryCache = [:]
+        query = ""
         expanded = []
         selected = nil
         message = ""
@@ -115,13 +196,21 @@ final class FolderContents: WorkspaceTool {
         worker = Task {
             defer { if !Task.isCancelled { self.worker = nil } }
             do {
-                let listing = try await core.listDirectory(deviceId: root.deviceID, path: row.id, sort: .init(),
-                                                           query: nil, showHidden: true)
-                guard !Task.isCancelled else { return }
+                if directoryCache[row.id] == nil {
+                    let listing = try await core.listDirectory(deviceId: root.deviceID, path: row.id, sort: .init(),
+                                                               query: nil, showHidden: true)
+                    guard !Task.isCancelled else { return }
+                    directoryCache[row.id] = Array(listing.entries)
+                }
                 expanded.insert(row.id)
-                rows.insert(contentsOf: listing.entries.map { Row(entry: $0, depth: row.depth + 1) }, at: first)
+                rows.insert(contentsOf: (directoryCache[row.id] ?? []).map { Row(entry: $0, depth: row.depth + 1) }, at: first)
             } catch { if !Task.isCancelled { message = inspectionError(error) } }
         }
+    }
+
+    func openNested(_ row: Row) {
+        guard archive, row.entry.canBrowseArchive, let workspace else { return }
+        workspace.accessArchive(row.entry, in: workspace.activeState, extract: false, tree: true)
     }
 
     func edit(_ row: Row) {
@@ -132,7 +221,7 @@ final class FolderContents: WorkspaceTool {
     }
 
     func step(_ delta: Int) {
-        let files = rows.filter { $0.entry.kind == .file }
+        let files = visibleRows.filter { $0.entry.kind == .file }
         guard !files.isEmpty else { return }
         let i = files.firstIndex(where: { $0.id == selected }) ?? (delta > 0 ? -1 : 0)
         selected = files[(i + delta + files.count) % files.count].id
@@ -152,13 +241,17 @@ private struct ContentsView: View {
     }
 
     var body: some View {
-        let current = model.rows.first { $0.id == model.selected }
+        let visibleRows = model.visibleRows
+        let current = visibleRows.first { $0.id == model.selected }
         VStack {
             HStack {
-                Text(model.title + " · \(model.rows.count)").lineLimit(1)
+                Text(model.title + " · \(visibleRows.count)").lineLimit(1)
                 if model.running { ProgressView().controlSize(.small) }
                 Text(model.message).foregroundStyle(.secondary).lineLimit(1).help(model.message)
                 Spacer()
+                if model.archive, let current, current.entry.canBrowseArchive {
+                    Button(L10n.t("native.file.archiveTree")) { model.openNested(current) }
+                }
                 if let current, !model.archive, model.root.deviceID == "local", WorkspaceViewController.isEditablePicture(current.entry) {
                     Button(L10n.t("native.file.editImage")) { model.edit(current) }
                 }
@@ -170,14 +263,31 @@ private struct ContentsView: View {
                     Button(L10n.t("native.file.refresh")) { model.reload() }
                 }
             }.padding(.horizontal).padding(.top, 10)
+            if model.archive {
+                HStack {
+                    TextField(L10n.t("preview.zip.searchPlaceholder"), text: $model.query)
+                        .textFieldStyle(.roundedBorder)
+                        .disabled(!model.indexed && model.running && model.query.isEmpty)
+                        .onChange(of: model.query) { _, query in
+                            if !query.isEmpty { model.indexArchive(expanding: false) }
+                        }
+                        .onSubmit { model.indexArchive(expanding: false) }
+                    if !model.query.isEmpty {
+                        Button { model.query = "" } label: { Image(systemName: "xmark.circle") }
+                    }
+                    Button(L10n.t("preview.common.expandAll")) { model.expandAll() }.disabled(model.running)
+                    Button(L10n.t("preview.common.collapseAll")) { model.collapseAll() }.disabled(model.running)
+                    if model.indexed { Text(model.summary).monospacedDigit().foregroundStyle(.secondary) }
+                }.padding(.horizontal)
+            }
             HSplitView {
                 ScrollViewReader { scroll in
-                    List(model.rows, selection: $model.selected) { row in
+                    List(visibleRows, selection: $model.selected) { row in
                         HStack {
                             if row.entry.kind == .dir {
                                 Button { model.toggle(row) } label: {
-                                    Image(systemName: model.expanded.contains(row.id) ? "chevron.down" : "chevron.right")
-                                }.buttonStyle(.plain).disabled(model.running)
+                                    Image(systemName: !model.query.isEmpty || model.expanded.contains(row.id) ? "chevron.down" : "chevron.right")
+                                }.buttonStyle(.plain).disabled(model.running || !model.query.isEmpty)
                             }
                             Image(systemName: row.entry.kind == .dir ? "folder" : (model.archive ? "doc" : "photo"))
                             Text(row.entry.name).lineLimit(1).truncationMode(.middle)
@@ -194,13 +304,13 @@ private struct ContentsView: View {
                     } else if current?.entry.kind == .file {
                         ProgressView()
                     } else {
-                        Text(model.rows.isEmpty && !model.running ? L10n.t("native.quickJump.empty") :
+                        Text(visibleRows.isEmpty && !model.running ? L10n.t("native.quickJump.empty") :
                              L10n.t("native.file.previewPrompt")).foregroundStyle(.secondary)
                     }
                     if let current { Text(current.id).font(.caption).lineLimit(1).truncationMode(.middle).textSelection(.enabled) }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-        }.task(id: model.selected) {
+        }.task(id: current?.id) {
             release()
             error = ""
             guard let current, current.entry.kind == .file else { return }

@@ -12,12 +12,21 @@ final class ComparisonViewer {
     var notice: String?
     var draft: ComparisonDraft?
     var backup: URL?
+    var backupDevice = "local"
+    var useMonaco = true
+    var writable: (ToolFile) -> Bool = { $0.deviceID == "local" }
+
+    func canEdit(right: Bool) -> Bool {
+        guard let a = pair.left, let b = pair.right, a.file != b.file,
+              !stale, worker == nil, draft == nil else { return false }
+        return writable((right ? b : a).file)
+    }
     var didSave: (() -> Void)?
 
     func canAdopt(toRight: Bool) -> Bool {
         guard let a = pair.left, let b = pair.right, a.file != b.file,
               !stale, worker == nil, draft == nil, text?.blocks.indices.contains(current) == true else { return false }
-        return (toRight ? b : a).file.deviceID == "local"
+        return canEdit(right: toRight)
     }
 
     func adopt(toRight: Bool) {
@@ -26,7 +35,8 @@ final class ComparisonViewer {
         worker = Task { [pair,current,encodings] in
             do {
                 let patch = try await ComparisonPatch.prepare(core: core, pair: pair, text: text, block: current,
-                                                              toRight: toRight, encoding: encodings[toRight ? 1 : 0])
+                                                              toRight: toRight, encoding: encodings[toRight ? 1 : 0],
+                                                              sourceEncoding: encodings[toRight ? 0 : 1])
                 guard !Task.isCancelled else { return }
                 draft = ComparisonDraft(patch, toRight: toRight)
             } catch {
@@ -39,7 +49,7 @@ final class ComparisonViewer {
 
     func editSide(right: Bool, merge: Bool) {
         guard let text, let a = pair.left, let b = pair.right, worker == nil, !stale,
-              (right ? b : a).file.deviceID == "local", a.file != b.file else { return }
+              canEdit(right: right), a.file != b.file else { return }
         var base: URL?
         if merge {
             let panel = NSOpenPanel()
@@ -56,7 +66,8 @@ final class ComparisonViewer {
                 if let base { proposed = try await text.merge(base: base) }
                 else { proposed = (right ? text.right : text.left).joined(separator: "\n") }
                 let patch = try await ComparisonPatch.prepare(core: core, pair: pair, text: text, block: 0,
-                    toRight: right, encoding: encodings[right ? 1 : 0], replacement: proposed)
+                    toRight: right, encoding: encodings[right ? 1 : 0], replacement: proposed,
+                    sourceEncoding: encodings[right ? 0 : 1])
                 guard !Task.isCancelled else { return }
                 let editor = ComparisonDraft(patch, toRight: right)
                 editor.title = cmp(merge ? "merge" : (right ? "editRight" : "editLeft"))
@@ -85,7 +96,9 @@ final class ComparisonViewer {
                 let path = try await draft.patch.save(value)
                 guard self.draft === draft else { return }
                 self.draft = nil
+                backupDevice = draft.patch.deviceID
                 backup = path
+                NotificationCenter.default.post(name: .filemanMetadataChanged, object: nil)
                 didSave?()
                 load()
             } catch {
@@ -142,7 +155,7 @@ final class ComparisonViewer {
     var result: ComparisonStatus?
     var invalidated: ((String) -> Void)?
     var stale = false
-    private var version = UUID()
+    private(set) var version = UUID()
 
     func checkFreshness() async {
         guard !stale, worker == nil, draft == nil else { return }

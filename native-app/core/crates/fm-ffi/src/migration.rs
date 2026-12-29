@@ -178,6 +178,27 @@ fn migrate(db: &Storage, path: &Path) -> Result<String, CoreError> {
         .take(50)
         .map(|(id, path)| json!({"deviceId":id, "path":path}))
         .collect();
+    let state = &extra["fileman-tabs-state"];
+    let tabs: Vec<_> = rows(state, "tabs").take(100).filter_map(|tab| {
+        let panes: Vec<_> = rows(tab, "panes").take(2).filter_map(|pane| {
+            let (device, path) = location(pane)?;
+            let index = pane["historyIndex"].as_u64().unwrap_or(0) as usize;
+            let mut back = Vec::new();
+            let mut forward = Vec::new();
+            for (i, item) in rows(pane, "history").enumerate() {
+                if let Some(path) = text(item).filter(|s| devices::valid_path(s)) {
+                    if i < index { back.push(path); }
+                    if i > index { forward.push(path); }
+                }
+            }
+            forward.reverse();
+            Some(json!({"device":device, "path":path, "active":pane["id"] == tab["activePaneId"],
+                "view":text(&pane["viewMode"]), "grid":text(&pane["gridSize"]), "back":back, "forward":forward}))
+        }).collect();
+        if panes.is_empty() { return None; }
+        Some(json!({"panes":panes, "active":tab["id"] == state["activeTabId"],
+                    "pinned":tab["pinned"].as_bool(), "alias":text(&tab["titleAlias"])}))
+    }).collect();
     let settings = &cfg["settings"];
     let (devices, bookmarks, tags) = db.import_legacy(&import)?;
     let schemes = extra
@@ -185,10 +206,19 @@ fn migrate(db: &Storage, path: &Path) -> Result<String, CoreError> {
         .or_else(|| cfg.get("logSchemes"));
     Ok(json!({
         "devices":devices, "favorites":bookmarks, "tags":tags, "skipped":skipped, "recent":recent,
+        "hexPrefs":extra.get("fileman-hex-prefs"), "columnWidths":extra.get("fileman-list-col-widths"),
+        "sidebarWidth":extra.get("fileman-finder-sidebar-width"),
+        "inspectorWidth":extra.get("fileman-task-drawer-width"),
+        "lastAndroid":text(&extra["fileman-apk-install-target"]),
+        "lastHarmony":text(&extra["fileman-hap-install-target"]),
         "theme":extra.get("theme"), "searchHistory":extra.get("fileman-search-history"),
         "permissions":settings["showPermissions"].as_bool(),
         "hidden":settings["showHiddenFiles"].as_bool(), "refresh":settings["autoRefresh"].as_bool(),
-        "language":text(&settings["locale"]), "view":text(&settings["defaultView"]),
+        "language":text(&extra["locale"]).or_else(|| text(&settings["locale"])),
+        "confirmDelete":settings["confirmDelete"].as_bool(), "tabs":tabs,
+        "levels":extra.get("fileman.logAnalysis.customLevelWords"),
+        "filterHistory":extra.get("fileman.logAnalysis.filterHistory"),
+        "activeScheme":extra.get("fileman.logAnalysis.activeSchemeId"), "view":text(&settings["defaultView"]),
         "schemes":schemes, "filters":extra.get("fileman.logAnalysis.filterFavorites"),
         "storageSkipped": extra.is_null()
     })

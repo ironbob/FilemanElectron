@@ -67,6 +67,7 @@ struct ComparisonTextView: View {
                 Text(text.blocks.isEmpty ? cmp("noChange") : "\(viewer.current + 1) / \(text.blocks.count)").monospacedDigit()
                 Button { viewer.step(1) } label: { Image(systemName: "chevron.down") }.help("F7")
                 Spacer()
+                Toggle("Monaco", isOn: $viewer.useMonaco).disabled(viewer.ignoreCase)
                 Toggle(cmp("inline"), isOn: $viewer.inline)
                 Toggle(cmp("whitespace"), isOn: $viewer.whitespace)
                 Toggle(cmp("wrap"), isOn: $viewer.wrap)
@@ -86,61 +87,69 @@ struct ComparisonTextView: View {
                 Toggle(cmp("noCase"), isOn: $viewer.ignoreCase)
             }.toggleStyle(.button).controlSize(.small).padding(.horizontal,12).padding(.bottom,8)
             Divider()
-            GeometryReader { geometry in
-                let width = max(60, (geometry.size.width - 22) / (viewer.inline ? 1 : 2))
-                HStack(spacing: 0) {
-                    ScrollViewReader { scroll in
-                        ScrollView(.vertical) {
-                            LazyVStack(alignment: .leading, spacing: 0) {
-                                ForEach(viewer.projection.rows.indices, id: \.self) { i in
-                                    let row = viewer.projection.rows[i]
-                                    HStack(alignment: .top, spacing: 0) {
-                                        if viewer.inline {
-                                            cell(row, left: row.a >= 0, width: width)
-                                        } else {
-                                            cell(row, left: true, width: width)
-                                            Divider()
-                                            cell(row, left: false, width: width)
-                                        }
-                                    }.id(i)
-                                    .background(viewer.hitRow == i ? Color.yellow.opacity(0.28) : .clear)
-                                    .overlay(alignment: .leading) {
-                                        if row.block == viewer.current { Rectangle().fill(.tint).frame(width: 3) }
+            if viewer.useMonaco && !viewer.ignoreCase {
+                ComparisonMonaco(viewer: viewer, text: text).id(viewer.version)
+            } else {
+                nativeRows
+            }
+        }
+    }
+
+    @ViewBuilder private var nativeRows: some View {
+        GeometryReader { geometry in
+            let width = max(60, (geometry.size.width - 22) / (viewer.inline ? 1 : 2))
+            HStack(spacing: 0) {
+                ScrollViewReader { scroll in
+                    ScrollView(.vertical) {
+                        LazyVStack(alignment: .leading, spacing: 0) {
+                            ForEach(viewer.projection.rows.indices, id: \.self) { i in
+                                let row = viewer.projection.rows[i]
+                                HStack(alignment: .top, spacing: 0) {
+                                    if viewer.inline {
+                                        cell(row, left: row.a >= 0, width: width)
+                                    } else {
+                                        cell(row, left: true, width: width)
+                                        Divider()
+                                        cell(row, left: false, width: width)
                                     }
+                                }.id(i)
+                                .background(viewer.hitRow == i ? Color.yellow.opacity(0.28) : .clear)
+                                .overlay(alignment: .leading) {
+                                    if row.block == viewer.current { Rectangle().fill(.tint).frame(width: 3) }
                                 }
                             }
                         }
-                        .onChange(of: viewer.current, initial: true) { _,_ in jump(scroll) }
-                        .onChange(of: viewer.inline) { _,_ in jump(scroll) }
-                        .onChange(of: viewer.contextOnly) { _,_ in jump(scroll) }
-                        .onChange(of: viewer.hitRow) { _,row in
-                            if let row { scroll.scrollTo(row, anchor: .center) }
-                        }
-                        .overlay {
-                            if viewer.contextOnly && viewer.projection.rows.isEmpty {
-                                Text(cmp("noChange")).foregroundStyle(.secondary)
-                            }
+                    }
+                    .onChange(of: viewer.current, initial: true) { _,_ in jump(scroll) }
+                    .onChange(of: viewer.inline) { _,_ in jump(scroll) }
+                    .onChange(of: viewer.contextOnly) { _,_ in jump(scroll) }
+                    .onChange(of: viewer.hitRow) { _,row in
+                        if let row { scroll.scrollTo(row, anchor: .center) }
+                    }
+                    .overlay {
+                        if viewer.contextOnly && viewer.projection.rows.isEmpty {
+                            Text(cmp("noChange")).foregroundStyle(.secondary)
                         }
                     }
-                    Divider()
-                    GeometryReader { rail in
-                        Canvas { ctx,size in
-                            let scale = size.height / CGFloat(max(1,viewer.projection.rows.count))
-                            for (i,start) in viewer.projection.starts.enumerated() {
-                                ctx.fill(Path(CGRect(x:1,y:CGFloat(start)*scale,width:size.width-2,height:max(3,scale))),
-                                         with: .color(i == viewer.current ? Color(nsColor: FilemanTheme.current.accent) : .orange))
-                            }
-                        }.contentShape(Rectangle()).onTapGesture { point in
-                            let line = Int(point.y / max(1,rail.size.height) * CGFloat(viewer.projection.rows.count))
-                            let starts = viewer.projection.starts
-                            if let i = starts.indices.min(by: { abs(starts[$0]-line) < abs(starts[$1]-line) }) { viewer.current = i }
-                        }
-                    }.frame(width: 13)
                 }
+                Divider()
+                GeometryReader { rail in
+                    Canvas { ctx,size in
+                        let scale = size.height / CGFloat(max(1,viewer.projection.rows.count))
+                        for (i,start) in viewer.projection.starts.enumerated() {
+                            ctx.fill(Path(CGRect(x:1,y:CGFloat(start)*scale,width:size.width-2,height:max(3,scale))),
+                                     with: .color(i == viewer.current ? Color(nsColor: FilemanTheme.current.accent) : .orange))
+                        }
+                    }.contentShape(Rectangle()).onTapGesture { point in
+                        let line = Int(point.y / max(1,rail.size.height) * CGFloat(viewer.projection.rows.count))
+                        let starts = viewer.projection.starts
+                        if let i = starts.indices.min(by: { abs(starts[$0]-line) < abs(starts[$1]-line) }) { viewer.current = i }
+                    }
+                }.frame(width: 13)
             }
-            if !viewer.wrap && textWidth > 36 {
-                Slider(value: $offset, in: 0...max(1, CGFloat(textWidth)*9)).controlSize(.mini).padding(.horizontal,12)
-            }
+        }
+        if !viewer.wrap && textWidth > 36 {
+            Slider(value: $offset, in: 0...max(1, CGFloat(textWidth)*9)).controlSize(.mini).padding(.horizontal,12)
         }
     }
 

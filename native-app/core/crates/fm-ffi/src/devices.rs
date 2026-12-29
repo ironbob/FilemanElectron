@@ -143,7 +143,7 @@ pub(super) fn snapshot(state: &RuntimeState) -> Result<Vec<ffi::Device>, CoreErr
         caps.can_move = true;
         caps.can_copy = true;
         caps.can_stream = c.device_type != Kind::Ohos;
-        caps.can_archive = false;
+        caps.can_archive = caps.can_read && caps.can_write;
         caps.can_recycle = caps.can_rename && caps.can_mkdir && caps.can_write;
         caps.can_capture_screenshot =
             matches!(c.device_type, Kind::Android | Kind::Ohos | Kind::Ios);

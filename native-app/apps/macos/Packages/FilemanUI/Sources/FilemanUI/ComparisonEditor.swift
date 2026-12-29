@@ -74,7 +74,7 @@ struct ComparisonEditor: View {
                 Button(cmp("undoEdit")) { draft.undo.undo() }.disabled(draft.saving)
                 Button(cmp("redoEdit")) { draft.undo.redo() }.disabled(draft.saving)
             }
-            Text(draft.patch.destination.path).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+            Text((draft.patch.deviceID == "local" ? "" : draft.patch.deviceID + " · ") + draft.patch.destination.path).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
             DraftArea(draft: draft).frame(minHeight: 280)
             Text(cmp("backupHint")).foregroundStyle(.secondary).font(.caption)
             if let issue = draft.issue { Text(issue).foregroundStyle(.red).lineLimit(3) }

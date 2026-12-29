@@ -27,6 +27,8 @@ final class StructuredModel {
     var saveIssue: String?
     var path = "$"
     var showSource = false
+    var treeAction = 0
+    var closePreview: (() -> Void)?
     private var worker: Task<Void, Never>?
     private var textLoader: Task<Void, Never>?
 
@@ -214,10 +216,14 @@ private struct StructuredContent: View {
 
     @ViewBuilder private func contents(_ doc: StructuredFile) -> some View {
         if model.showSource {
-            if let text = model.source { StructuredText(text: text) }
+            if let text = model.source {
+                SourceReader(name: model.name, input: .content(text, partial: doc.partial), close: { model.closePreview?() }) {
+                    StructuredText(text: text)
+                }
+            }
             else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
         } else if doc.isJSON {
-            JSONOutline(document: doc)
+            JSONOutline(treeAction: model.treeAction, document: doc)
         } else if doc.headers.isEmpty {
             ContentUnavailableView(L10n.t("native.structured.empty"), systemImage: "tablecells")
         } else { CSVTable(document: doc) }
@@ -257,6 +263,14 @@ private struct StructuredContent: View {
             }.padding(.trailing, 40)
             if doc.isJSON {
                 HStack {
+                    if !model.showSource {
+                        Button { model.treeAction = abs(model.treeAction) + 1 } label: {
+                            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        }.help(L10n.t("preview.common.expandAll"))
+                        Button { model.treeAction = -abs(model.treeAction) - 1 } label: {
+                            Image(systemName: "arrow.down.right.and.arrow.up.left")
+                        }.help(L10n.t("preview.common.collapseAll"))
+                    }
                     TextField("$.items[0]", text: $model.path).font(.system(.body, design: .monospaced))
                         .textFieldStyle(.roundedBorder).onSubmit { model.query() }
                     Button(L10n.t("native.structured.query")) { model.query() }.help(L10n.t("preview.json.runPathQueryTip"))

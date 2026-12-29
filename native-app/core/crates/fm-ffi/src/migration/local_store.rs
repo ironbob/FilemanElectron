@@ -10,7 +10,18 @@ use std::{
 };
 
 const LIMIT: usize = 32 << 20;
-const KEYS: [&str; 5] = [
+const KEYS: [&str; 16] = [
+    "fileman-hex-prefs",
+    "fileman-list-col-widths",
+    "fileman-finder-sidebar-width",
+    "fileman-task-drawer-width",
+    "fileman-apk-install-target",
+    "fileman-hap-install-target",
+    "fileman-tabs-state",
+    "locale",
+    "fileman.logAnalysis.activeSchemeId",
+    "fileman.logAnalysis.customLevelWords",
+    "fileman.logAnalysis.filterHistory",
     "fileman-search-history",
     "theme",
     "fileman-recent-locations",
@@ -191,7 +202,15 @@ impl Values {
                 .ok()?,
                 _ => return None,
             };
-            if key == "theme" && matches!(text.as_str(), "light" | "dark" | "system") {
+            if (matches!(
+                key,
+                "locale"
+                    | "fileman.logAnalysis.activeSchemeId"
+                    | "fileman-apk-install-target"
+                    | "fileman-hap-install-target"
+            ) && text.len() <= 200)
+                || key == "theme" && matches!(text.as_str(), "light" | "dark" | "system")
+            {
                 return Some(Value::String(text));
             }
             serde_json::from_str(&text).ok()

@@ -68,6 +68,7 @@ final class LogLibrary {
         var scheme: LogScheme
     }
     struct Settings: Codable {
+        var activeName: String?
         var history: [String] = []
         var favorites: [String] = []
         var extra: [String: String] = [:]
@@ -101,6 +102,18 @@ final class LogLibrary {
             data.favorites.append(item)
         }
     }
+
+    func importPreferences(history: [String], levels: [String]) {
+        for term in history where !term.isEmpty && term.count <= 4096 && data.history.count < 30 && !data.history.contains(term) {
+            data.history.append(term)
+        }
+        if data.extra["custom"] == nil && !levels.isEmpty {
+            data.extra["custom"] = levels.prefix(200).filter { $0.count <= 128 }.joined(separator: ",")
+        }
+    }
+
+    var activeID: UUID? { (presets + data.schemes).first { $0.scheme.name == data.activeName }?.id }
+    func remember(_ id: UUID?) { data.activeName = item(id)?.scheme.name }
 
     func record(_ query: String) {
         guard !query.isEmpty, data.history.first != query else { return }

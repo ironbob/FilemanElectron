@@ -10,7 +10,7 @@ enum PaneViewMode: String, Codable, Sendable {
     case list, grid, columns
 }
 
-struct NavigationLocation: Sendable, Hashable {
+struct NavigationLocation: Sendable, Hashable, Codable {
     var deviceId: String
     var path: String
     var title: String?
@@ -38,6 +38,16 @@ final class PaneState {
     var totalCount: Int = 0
     var sort = SortSpec()
     var query = ""
+    var recursiveSearch = false
+    var skippedDirectories = 0
+    var searchTask: Task<Void, Never>?
+    var isCollection: Bool {
+        !query.isEmpty && !path.contains("::") && (recursiveSearch || query.lowercased().hasPrefix("tag:"))
+    }
+    func cancelSearch() {
+        searchTask?.cancel()
+        searchTask = nil
+    }
     var viewMode: PaneViewMode = .list
     var iconPoints: CGFloat = 64
     var previewWidth: CGFloat = 360
@@ -46,6 +56,9 @@ final class PaneState {
     private(set) var primaryRow: Int?
     private(set) var firstSelectedRow: Int?
     private var pendingSelection: [String]?
+    var scrollOrigin: NSPoint?
+    var rangeAnchor: Int?
+    var revealRow: Int?
     var backStack: [NavigationLocation] = []
     var forwardStack: [NavigationLocation] = []
     var isLoading = false
@@ -56,7 +69,7 @@ final class PaneState {
 
     func displayEntry(_ index: Int) -> FileEntry {
         var entry = entries[index]
-        if let git { entry.gitStatus = git.entries[entry.name] }
+        if let git, !isCollection { entry.gitStatus = git.entries[entry.name] }
         return entry
     }
     var deviceName: String = ""
@@ -92,10 +105,12 @@ final class PaneState {
 
     func select(rows: IndexSet, primary: Int? = nil) {
         pendingSelection = nil
+        revealRow = nil
         selectedRows = rows.intersection(IndexSet(integersIn: entries.indices))
         if selectedRows.count > 2 { firstSelectedRow = nil }
         else if firstSelectedRow.map(selectedRows.contains) != true { firstSelectedRow = selectedRows.first }
         primaryRow = primary.flatMap { selectedRows.contains($0) ? $0 : nil } ?? selectedRows.first
+        if selectedRows.isEmpty || selectedRows.count == 1 { rangeAnchor = primaryRow }
     }
 
     func selectAfterRefresh(_ paths: [String]) {
@@ -108,6 +123,8 @@ final class PaneState {
             select(rows: [])
             return
         }
+        let reveal = pendingSelection != nil
+        let anchorPath = rangeAnchor.flatMap { entries.indices.contains($0) ? entries.path(at: $0) : nil }
         let firstPath = firstSelectedRow.map { entries.path(at: $0) }
         let paths = pendingSelection ?? selectedPaths
         let primaryPath = pendingSelection?.first ?? primaryRow.map { entries.path(at: $0) }
@@ -116,6 +133,8 @@ final class PaneState {
         let primary = primaryPath.flatMap { path in indexes.first { rows.path(at: $0) == path } }
         firstSelectedRow = firstPath.flatMap { path in indexes.first { rows.path(at: $0) == path } }
         select(rows: indexes, primary: primary)
+        rangeAnchor = reveal ? primaryRow : anchorPath.flatMap { path in indexes.first { rows.path(at: $0) == path } } ?? primaryRow
+        if reveal { revealRow = primaryRow }
     }
 
     var selectedEntries: [FileEntry] {
@@ -146,7 +165,8 @@ final class TabSession {
     var tool: (any WorkspaceTool)?
     let id = UUID()
     let left: PaneState
-    let right: PaneState
+    var right: PaneState
+    var originID: UUID?
     var activeSide: PaneSide = .left
     var rightPaneVisible = true
     var stacked = false
@@ -156,6 +176,11 @@ final class TabSession {
     init(left: PaneState, right: PaneState) {
         self.left = left
         self.right = right
+    }
+
+    func cancelSearches() {
+        left.cancelSearch()
+        right.cancelSearch()
     }
 
     var activeState: PaneState {

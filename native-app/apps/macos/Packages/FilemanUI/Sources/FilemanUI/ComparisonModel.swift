@@ -72,8 +72,9 @@ extension WorkspaceViewController {
                 comparisonHistory.record(a, b)
                 if let i = tabs.firstIndex(where: {
                     guard let model = $0.tool as? ComparisonModel else { return false }
-                    return model.left == a && model.right == b
+                    return !model.isDetail && model.left == a && model.right == b
                 }), let model = tabs[i].tool as? ComparisonModel {
+                    tabs[i].originID = activeTab.id
                     activateTab(index: i)
                     if let window = view.window {
                         let alert = NSAlert()
@@ -198,12 +199,22 @@ final class ComparisonModel: WorkspaceTool {
     var fileView: ComparisonViewer?
     var opened: CompareNode?
     private var refreshAfterSave = false
+    private(set) var isDetail = false
+    private weak var directorySource: ComparisonModel?
     var closed = false
     private var current: CompareNode?
     private var generation = UUID()
     private let session = UUID()
-    var root: ToolFile { left.file }
+    var root: ToolFile {
+        if isDetail, let pair = fileView?.pair { return pair.left?.file ?? pair.right?.file ?? left.file }
+        return left.file
+    }
     var title: String {
+        if isDetail, let pair = fileView?.pair {
+            let a = pair.left?.name ?? cmp("missing")
+            let b = pair.right?.name ?? cmp("missing")
+            return a + " ↔ " + b
+        }
         let a = (left.file.path as NSString).lastPathComponent
         let b = (right.file.path as NSString).lastPathComponent
         return "\(a) ↔ \(b)"
@@ -224,6 +235,40 @@ final class ComparisonModel: WorkspaceTool {
         self.right = right
         self.caseSensitive = caseSensitive
         tree = CompareNode(.init(left: first, right: second, status: .unscanned))
+    }
+
+    private init(directory: ComparisonModel) {
+        core = directory.core
+        left = directory.left
+        right = directory.right
+        caseSensitive = directory.caseSensitive
+        tree = CompareNode(directory.tree.pair)
+        isDetail = true
+        directorySource = directory
+        // File-to-file navigation uses the order and filters at the time of opening.
+        visible = directory.visible.map { item in
+            let copy = CompareNode(item.pair)
+            copy.status = item.status
+            return copy
+        }
+    }
+
+    func openFromDirectory(_ node: CompareNode) {
+        guard node.openable, isFolder, !isDetail, let workspace,
+              let row = visible.firstIndex(where: { $0 === node }) else { open(node); return }
+        focus = node.id
+        for (index, tab) in workspace.tabs.enumerated() {
+            guard let session = tab.tool as? ComparisonModel, session.isDetail,
+                  let pair = session.fileView?.pair,
+                  pair.left?.file == node.pair.left?.file, pair.right?.file == node.pair.right?.file else { continue }
+            tab.originID = workspace.activeTab.id
+            session.directorySource = self
+            workspace.activateTab(index: index)
+            return
+        }
+        let session = ComparisonModel(directory: self)
+        session.open(session.visible[row])
+        workspace.openTool(session)
     }
 
     func controller(in workspace: WorkspaceViewController) -> NSViewController {
@@ -414,18 +459,30 @@ final class ComparisonModel: WorkspaceTool {
                 node.detail = detail
                 node.status = .failed
                 self.message = detail
-                self.rebuild()
+                if !self.isDetail { self.rebuild() }
             }
             configureSave(viewer)
             fileView = viewer
+            if isDetail { workspace?.comparisonChanged(self) }
             viewer.load()
         }
     }
 
     private func configureSave(_ viewer: ComparisonViewer) {
+        viewer.writable = { [weak self] file in
+            if file.deviceID == "local" { return true }
+            guard let workspace = self?.workspace,
+                  let caps = workspace.bootstrap.devices.first(where: { $0.id == file.deviceID })?.capabilities,
+                  caps.canRename && caps.canWrite else { return false }
+            return workspace.canWrite(to: file.deviceID, path: file.path)
+        }
         viewer.didSave = { [weak self] in
             guard let self else { return }
-            refreshAfterSave = isFolder
+            if isDetail {
+                if let parent = directorySource, !parent.closed { parent.reload() }
+            } else {
+                refreshAfterSave = isFolder
+            }
             if let opened {
                 opened.status = .unverified
                 opened.detail = nil
@@ -434,6 +491,15 @@ final class ComparisonModel: WorkspaceTool {
     }
 
     func back() {
+        if isDetail {
+            guard let workspace, workspace.activeTab.tool === self else { return }
+            let parent = directorySource
+            workspace.closeActiveTab()
+            if let parent, let i = workspace.tabs.firstIndex(where: { $0.tool === parent }) {
+                workspace.activateTab(index: i)
+            }
+            return
+        }
         fileView?.cancel()
         fileView = nil
         if !isFolder { workspace?.returnFromTool() }
@@ -576,6 +642,7 @@ extension ComparisonModel {
                 viewer.reversed = reversed ?? false
                 configureSave(viewer)
                 fileView = viewer
+                if isDetail { workspace?.comparisonChanged(self) }
                 viewer.load()
             } else {
                 left = a

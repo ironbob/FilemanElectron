@@ -92,7 +92,18 @@ final class LogGrid: NSScrollView, NSTableViewDataSource, NSTableViewDelegate {
             contentView.scroll(to: .zero)
         }
         table.reloadData()
-        if reset && value.count > 0 { table.scrollRowToVisible(0) }
+        if reset && value.count > 0 {
+            if let row = model?.initialRow {
+                model?.initialRow = nil
+                let target = min(row, value.count - 1)
+                focus(target)
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.document === value, self.table.selectedRow == target else { return }
+                    self.model?.selected = IndexSet(integer: target)
+                    self.table.scrollRowToVisible(target)
+                }
+            } else { table.scrollRowToVisible(0) }
+        }
     }
 
     func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {

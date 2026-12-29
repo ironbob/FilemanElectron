@@ -331,7 +331,7 @@ impl ArchiveEngine {
             .and_then(|x| x.to_str())
             .unwrap_or("")
             .to_ascii_lowercase();
-        if matches!(ext.as_str(), "zip" | "apk" | "hap") && password.is_none() {
+        if super::zip_container(file) && password.is_none() {
             if self.native_zip.lock().unwrap().get(file) == Some(&before) {
                 return Ok(None);
             }
@@ -362,7 +362,7 @@ impl ArchiveEngine {
                 }
             }
         }
-        if !matches!(ext.as_str(), "zip" | "7z" | "rar" | "apk" | "hap") {
+        if !matches!(ext.as_str(), "7z" | "rar") && !super::zip_container(file) {
             return Err(invalid(file));
         }
         let mut cmd = self.command("l")?;

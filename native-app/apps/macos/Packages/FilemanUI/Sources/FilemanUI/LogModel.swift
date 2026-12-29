@@ -19,6 +19,7 @@ final class LogModel {
     var expanded = false { didSet { schedule() } }
     var radius = 3 { didSet { schedule() } }
     var selected = IndexSet()
+    var initialRow: Int?
     private(set) var result: LogAnalysis?
     private(set) var applied = ""
     private(set) var colorID: UUID?
@@ -44,6 +45,7 @@ final class LogModel {
         self.clipboard = clipboard
         self.deviceID = deviceID
         large = false
+        if let active = library.activeID { activate(active) }
         refreshDeviceLog()
     }
 
@@ -80,10 +82,12 @@ final class LogModel {
         }
     }
 
-    init(url: URL, size: UInt64, library: LogLibrary, clipboard: SystemPasteboardService) {
+    init(url: URL, size: UInt64, library: LogLibrary, clipboard: SystemPasteboardService, line: Int? = nil) {
+        initialRow = line.map { max(0, $0 - 1) }
         self.library = library
         self.clipboard = clipboard
         large = size > 100_000_000
+        if let active = library.activeID { activate(active) }
         loading = Task { [weak self] in
             do {
                 let doc = try await LogAnalysis.open(url)
@@ -147,6 +151,7 @@ final class LogModel {
             let scheme = library.item(id)
             setColors(try scheme.map { try LogColors(json: $0.scheme.json()) })
             colorID = scheme?.id
+            library.remember(colorID)
             colorNavigation = false
             notice = nil
         } catch { notice = inspectionError(error) }

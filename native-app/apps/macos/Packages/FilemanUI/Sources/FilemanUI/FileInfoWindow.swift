@@ -16,6 +16,7 @@ private final class InfoStack: NSStackView {
 
 @MainActor
 final class FileInfoWindow: NSWindowController, NSWindowDelegate {
+    var attributePaths = [String]()
     var onClose: (() -> Void)?
     private var inspection: Task<Void, Never>?
     private var thumbnailTask: Task<Void, Never>?
@@ -50,6 +51,11 @@ final class FileInfoWindow: NSWindowController, NSWindowDelegate {
             .lineBreakMode = .byTruncatingMiddle
         let status = label(L10n.t("native.info.scanning"))
         status.heightAnchor.constraint(equalToConstant: 54).isActive = true
+        if device == "local", entries.allSatisfy({ ($0.kind == .file || $0.kind == .dir) && !$0.path.contains("::") }) {
+            attributePaths = entries.map(\.path)
+            stack.addArrangedSubview(NSButton(title: L10n.t("native.info.batchAttributes"), target: self,
+                                             action: #selector(editSelectedAttributes(_:))))
+        }
         stack.addArrangedSubview(NSButton(title: L10n.t("native.info.copy"), target: self, action: #selector(copyInformation)))
         window.setContentSize(stack.fittingSize)
         window.contentView = stack
@@ -228,7 +234,7 @@ final class FileInfoWindow: NSWindowController, NSWindowDelegate {
                                      "folders": String(usage.directories)])
     }
 
-    @concurrent private static func media(_ url: URL, _ type: UTType) async -> [(String, String)] {
+    @concurrent static func media(_ url: URL, _ type: UTType) async -> [(String, String)] {
         if type.conforms(to: .image) {
             guard let image = CGImageSourceCreateWithURL(url as CFURL, nil),
                   let meta = CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as? [CFString: Any],

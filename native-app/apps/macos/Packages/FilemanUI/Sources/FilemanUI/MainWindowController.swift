@@ -46,6 +46,12 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
         set { workspaceViewController.createTabWindow = newValue }
     }
     public var session: Data? { workspaceViewController.session }
+    public var currentFolder: PaneLocation? {
+        guard !workspaceViewController.showingTool else { return nil }
+        let state = workspaceViewController.activeState
+        guard state.loadError == nil, state.packagePreviews[state.path] == nil else { return nil }
+        return PaneLocation(deviceId: state.deviceId, path: state.path, title: state.title)
+    }
     public var canClose: (() -> Bool)?
     public func confirmPictureChanges() -> Bool {
         workspaceViewController.confirmPictureChanges(workspaceViewController.tabs)
@@ -153,9 +159,11 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
         NotificationCenter.default.addObserver(self, selector: #selector(applyWindowTheme),
                                                name: .filemanAppearanceDidChange, object: nil)
 
-        if let inspectorOpen = launchConfig.inspectorOpen, !inspectorOpen {
-            splitViewController.setInspectorCollapsed(true, animated: false)
-        }
+        // Leave the workspace stable as tasks start and finish. A manual
+        // drawer choice (including a restored window) always wins.
+        let showTasks = launchConfig.inspectorOpen ?? (launchConfig.useMock || taskCenter.hasActiveTasks || taskCenter.queuePaused)
+        splitViewController.setInspectorCollapsed(!showTasks, animated: false)
+        updateCapsuleTooltip(inspectorVisible: showTasks)
     }
 
     @objc private func applyWindowTheme() {
@@ -359,6 +367,11 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
         field.recentSearches = UserDefaults.standard.stringArray(forKey: "fileman.searchHistory") ?? []
         NotificationCenter.default.addObserver(self, selector: #selector(updateRecents), name: .filemanHistoryChanged, object: nil)
         let history = NSMenu()
+        let recursive = history.addItem(withTitle: L10n.t("native.file.recursiveSearch"),
+                                        action: #selector(toggleSubfolderSearch), keyEquivalent: "")
+        recursive.target = self
+        history.addItem(withTitle: L10n.t("native.search.tags"), action: #selector(searchByTag), keyEquivalent: "").target = self
+        history.addItem(.separator())
         // AppKit's NSSearchFieldCell recent-search template tags.
         for (key, tag) in [("history", 1000), ("", 1001), ("empty", 1003)] {
             let item = NSMenuItem(title: key.isEmpty ? "" : L10n.t("native.search." + key), action: nil, keyEquivalent: "")
@@ -432,6 +445,8 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
 
     private func syncSearchField(_ query: String) {
         guard let field = searchItem?.searchField else { return }
+        let recursive = workspaceViewController.activeState.recursiveSearch && workspaceViewController.canPerform(.recursiveSearch)
+        field.placeholderString = L10n.t(recursive ? "native.search.recursiveHint" : "native.search.placeholder")
         guard field.stringValue != query else { return }
         let isEditing = (window?.firstResponder as? NSTextView) != nil && (window?.firstResponder === field.currentEditor())
         if query.isEmpty || !isEditing {
@@ -440,12 +455,22 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
     }
 
     private func updateCapsuleTooltip(inspectorVisible: Bool) {
-        capsuleView?.toolTip = inspectorVisible
-            ? L10n.t("tasks.drawer.closeTip")
-            : L10n.t("tasks.drawer.openTip")
+        capsuleView?.setDrawerVisible(inspectorVisible)
     }
 
     // MARK: - Search field
+
+    @objc private func toggleSubfolderSearch() {
+        workspaceViewController.run(.recursiveSearch)
+    }
+
+    @objc private func searchByTag() {
+        guard let field = searchItem?.searchField else { return }
+        field.stringValue = "tag:"
+        workspaceViewController.setSearchQuery(field.stringValue)
+        window?.makeFirstResponder(field)
+        field.currentEditor()?.selectedRange = NSRange(location: 4, length: 0)
+    }
 
     @objc private func clearRecentSearches() {
         UserDefaults.standard.set([String](), forKey: "fileman.searchHistory")
@@ -593,7 +618,6 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
     @objc public func closeTabAction(_ sender: Any?) {
         if workspaceViewController.hasOverlay { workspaceViewController.returnFromTool() }
         else if workspaceViewController.canCloseTab { workspaceViewController.closeActiveTab() }
-        else { window?.performClose(sender) }
     }
 
     @objc public func chooseTabAction(_ sender: NSMenuItem) {
@@ -661,7 +685,8 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
     }
 
     @objc public func showQuickJumpAction(_ sender: Any?) {
-        showQuickJumpPanel()
+        if quickJumpController != nil { closeQuickJump() }
+        else { showQuickJumpPanel() }
     }
 
     @objc public func openMediaPOCAction(_ sender: Any?) {
@@ -697,8 +722,11 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
         if workspaceViewController.hasOverlay {
             if let picture = workspaceViewController.activeTab.tool as? PictureModel {
                 picture.escape()
-            } else if let model = workspaceViewController.activeTab.tool as? ComparisonModel, model.isFolder, model.fileView != nil {
-                model.back()
+            } else if let model = workspaceViewController.activeTab.tool as? ComparisonModel, model.isFolder {
+                if model.fileView != nil { model.back() }
+                else { model.selection.removeAll(); model.focus = nil }
+            } else if let search = workspaceViewController.activeTab.tool as? ContentSearchModel, search.selected != nil {
+                search.dismissPreview()
             } else {
                 workspaceViewController.returnFromTool()
             }
@@ -714,6 +742,10 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
             return
         }
         super.cancelOperation(sender)
+    }
+
+    @objc public func reloadComparison(_ sender: Any?) {
+        (workspaceViewController.activeTab.tool as? ComparisonModel)?.reload()
     }
 
     @objc public func nextChange(_ sender: Any?) { (workspaceViewController.activeTab.tool as? ComparisonModel)?.step(1) }
@@ -738,6 +770,12 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
     @objc(paste:) public func pasteFiles(_ sender: Any?) { workspaceViewController.run(.paste) }
 
     public func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(toggleSubfolderSearch) || menuItem.action == #selector(searchByTag) {
+            if menuItem.action == #selector(toggleSubfolderSearch) {
+                menuItem.state = workspaceViewController.activeState.recursiveSearch ? .on : .off
+            }
+            return workspaceViewController.canPerform(.recursiveSearch)
+        }
         if menuItem.action == #selector(fileCommand(_:)),
            let raw = menuItem.representedObject as? String, let command = FileCommand(rawValue: raw) {
             guard !(window?.firstResponder is NSTextView) else { return false }
@@ -749,6 +787,7 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
                 let state = workspaceViewController.activeState
                 menuItem.state = state.viewMode == .grid && state.iconPoints == points ? .on : .off
             }
+            if command == .recursiveSearch { menuItem.state = workspaceViewController.activeState.recursiveSearch ? .on : .off }
             if command == .hidden { menuItem.state = workspaceViewController.showHidden ? .on : .off }
             return workspaceViewController.canPerform(command)
         }
@@ -760,7 +799,7 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
         if menuItem.action == #selector(pasteFiles(_:)) { return workspaceViewController.canPerform(.paste) }
         switch menuItem.action {
         case #selector(closeTabAction(_:)):
-            return true
+            return workspaceViewController.hasOverlay || workspaceViewController.canCloseTab
         case #selector(goBackAction(_:)):
             return lastToolbarState?.canGoBack ?? false
         case #selector(goForwardAction(_:)):
@@ -780,6 +819,9 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
             return !(lastToolbarState?.isOverlayOpen ?? false)
         case #selector(cycleTabAction(_:)), #selector(chooseTabAction(_:)):
             return workspaceViewController.canCloseTab && (!workspaceViewController.hasOverlay || workspaceViewController.showingTool)
+        case #selector(reloadComparison(_:)):
+            guard let model = workspaceViewController.activeTab.tool as? ComparisonModel else { return false }
+            return model.isFolder && model.fileView == nil && !model.busy && window?.attachedSheet == nil
         case #selector(previousChange(_:)), #selector(nextChange(_:)):
             guard let model = workspaceViewController.activeTab.tool as? ComparisonModel else { return false }
             return model.fileView == nil || model.fileView?.text?.blocks.isEmpty == false
@@ -812,11 +854,11 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
     // MARK: - QuickJump
 
     private var canShowQuickJump: Bool {
-        !workspaceViewController.hasOverlay || workspaceViewController.activeTab.tool is ContentSearchModel
+        !workspaceViewController.hasOverlay || workspaceViewController.showingTool
     }
 
     func makeQuickJumpCommands() -> [QuickJumpCommand] {
-        if let search = workspaceViewController.activeTab.tool as? ContentSearchModel {
+        if let search = workspaceViewController.activeTab.tool as? ContentSearchModel, search.canSearch {
             return [QuickJumpCommand(id: "search.rerun", title: L10n.t("native.grep.rerun"),
                                      symbol: "arrow.clockwise") { [weak self, weak search] in
                 guard let search, self?.workspaceViewController.activeTab.tool === search else { return }
@@ -941,6 +983,9 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
                 self?.workspaceViewController.run(.searchContent)
             })
         }
+        if workspaceViewController.showingTool {
+            return commands.filter { !["dual", "grid", "list", "columns", "media", "log", "compare.recent"].contains($0.id) }
+        }
         return launchConfig.useMock ? commands : commands.filter { !["media", "log"].contains($0.id) }
     }
 
@@ -950,6 +995,7 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
             core: core,
             parentWindow: window,
             commands: makeQuickJumpCommands(),
+            deviceID: workspaceViewController.showingTool ? "local" : workspaceViewController.activeState.deviceId,
             onNavigate: { [weak self] suggestion in
                 self?.workspaceViewController.navigateQuickJump(suggestion)
             },

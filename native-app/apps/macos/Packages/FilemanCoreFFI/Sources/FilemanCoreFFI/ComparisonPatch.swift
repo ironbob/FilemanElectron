@@ -1,6 +1,6 @@
 import Foundation
 
-/// Captures a writable local destination before presenting an editable draft.
+/// Captures a writable destination before presenting an editable draft.
 /// The user must explicitly save. Data is written to a sibling volume staging
 /// directory and the previous file is retained as a uniquely named backup.
 public struct ComparisonPatch: Sendable {
@@ -8,6 +8,8 @@ public struct ComparisonPatch: Sendable {
     public let previous: String
     public let proposed: String
     public let selection: NSRange
+    public let deviceID: String
+    private let remote: RemoteFileDraft?
     private let identity: UInt64
     private let bytes: Data
     private let encoding: String.Encoding
@@ -26,9 +28,9 @@ public struct ComparisonPatch: Sendable {
     @concurrent
     public static func prepare(core: LiveFilemanCore, pair: ComparisonPair, text: TextComparison,
                                block: Int, toRight: Bool, encoding choice: ComparisonEncoding,
-                               replacement: String? = nil) async throws -> Self {
+                               replacement: String? = nil, sourceEncoding: ComparisonEncoding? = nil) async throws -> Self {
         guard replacement != nil || text.blocks.indices.contains(block), let target = toRight ? pair.right : pair.left,
-              let source = toRight ? pair.left : pair.right, target.file.deviceID == "local",
+              let source = toRight ? pair.left : pair.right,
               target.file != source.file, target.kind == .file else { throw CoreError.cancelled }
         var lines = toRight ? text.right : text.left
         let range: Range<Int>
@@ -42,12 +44,34 @@ public struct ComparisonPatch: Sendable {
             incoming = toRight ? text.left[delta.left] : text.right[delta.right]
         }
         let url = URL(fileURLWithPath: target.file.path)
-        let identity = try fileID(url)
-        let data = try await core.comparisonData(target, limit: 10 * 1024 * 1024)
+        let remote: RemoteFileDraft?
+        let identity: UInt64
+        let data: Data
+        if target.file.deviceID == "local" {
+            remote = nil
+            identity = try fileID(url)
+            data = try await core.comparisonData(target, limit: 10 * 1024 * 1024)
+        } else {
+            let draft = try await RemoteFileDraft(target.file)
+            remote = draft
+            identity = 0
+            data = draft.original
+            guard try await core.beginTool().inspectForComparison(target.file) == target else {
+                throw CoreError.io("File changed")
+            }
+        }
         let current = try TextComparison.decode(data, as: choice)
-        guard try fileID(url) == identity, current.utf8.elementsEqual(lines.joined(separator: "\n").utf8),
+        if remote == nil, try fileID(url) != identity { throw CoreError.io("File changed") }
+        guard current.utf8.elementsEqual(lines.joined(separator: "\n").utf8),
               try await core.beginTool().inspectForComparison(source.file) == source else {
             throw CoreError.io("File changed")
+        }
+        if let sourceEncoding {
+            let sourceBytes = try await core.comparisonData(source, limit: 10 * 1024 * 1024)
+            let expected = (toRight ? text.left : text.right).joined(separator: "\n")
+            guard try TextComparison.decode(sourceBytes, as: sourceEncoding).utf8.elementsEqual(expected.utf8) else {
+                throw CoreError.io("File changed")
+            }
         }
         let (detected, skip) = TextComparison.signature(data)
         let encoding = choice.value ?? detected
@@ -64,7 +88,8 @@ public struct ComparisonPatch: Sendable {
         let start = min(proposed.utf16.count, lines.prefix(range.lowerBound).reduce(0) { $0 + $1.utf16.count + 1 })
         let length = incoming.joined(separator: "\n").utf16.count
         return Self(destination: url, previous: current, proposed: proposed,
-                    selection: NSRange(location: start, length: replacement == nil ? length : 0), identity: identity,
+                    selection: NSRange(location: start, length: replacement == nil ? length : 0),
+                    deviceID: target.file.deviceID, remote: remote, identity: identity,
                     bytes: data, encoding: encoding, prefix: prefix, newline: newline)
     }
 
@@ -80,6 +105,9 @@ public struct ComparisonPatch: Sendable {
         guard data.count <= 10 * 1024 * 1024 else { throw CoreError.fileTooLarge(maxBytes: 10 * 1024 * 1024) }
         guard data != bytes else { throw CoreError.cancelled }
         try Task.checkCancellation()
+        if let remote {
+            return URL(fileURLWithPath: try await remote.commit(data))
+        }
         let coordinator = NSFileCoordinator()
         var failure: NSError?
         var result: Result<URL, Error>?

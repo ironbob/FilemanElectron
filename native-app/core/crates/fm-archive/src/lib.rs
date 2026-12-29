@@ -20,6 +20,54 @@ use zip::ZipArchive;
 
 pub const MAX_PREVIEW: u64 = 256 * 1024 * 1024;
 
+pub fn zip_container(path: &str) -> bool {
+    let ext = Path::new(path)
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if matches!(
+        ext.as_str(),
+        "zip"
+            | "jar"
+            | "war"
+            | "ear"
+            | "aar"
+            | "apk"
+            | "hap"
+            | "ipa"
+            | "docx"
+            | "xlsx"
+            | "pptx"
+            | "docm"
+            | "xlsm"
+            | "pptm"
+            | "odt"
+            | "ods"
+            | "odp"
+            | "epub"
+            | "cbz"
+            | "pages"
+            | "numbers"
+            | "whl"
+            | "vsix"
+            | "xpi"
+            | "nupkg"
+            | "sar"
+            | "kmz"
+    ) {
+        return true;
+    }
+    let mut bytes = [0u8; 4];
+    File::options()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
+        .open(path)
+        .and_then(|mut file| file.read_exact(&mut bytes))
+        .is_ok()
+        && matches!(&bytes, b"PK\x03\x04" | b"PK\x05\x06" | b"PK\x07\x08")
+}
+
 fn io_error(e: impl ToString) -> CoreError {
     CoreError::Io {
         detail: e.to_string(),

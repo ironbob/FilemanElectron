@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import WebKit
 import FilemanCoreFFI
 import FilemanHost
 
@@ -166,7 +167,9 @@ public enum LiveWorkspaceVerification {
             return
         }
         guard let pane = workspace.pane(for: tab.left) else { throw Failure("No bound pane") }
+        try verifyPaneLayout(controller)
         try verifyCells(in: pane, file: original)
+        if environment["FILEMAN_VERIFY_LAYOUT_ONLY"] == "1" { return }
         pane.selectEntry(at: 0)
         let copy = FileCommand.copyToOther.item()
         guard controller.validateMenuItem(copy) else { throw Failure("Copy unavailable") }
@@ -758,22 +761,30 @@ public enum LiveWorkspaceVerification {
         try await eventually("Restart search") { !model.running }
         guard model.count == 2, model.paths == [file.path], let hit = model.groups[file.path]?.first,
               hit.line == 52, hit.column == 7, hit.length == 6 else { throw Failure("Search line/column") }
-        func find(_ view: NSView, _ id: String) -> NSView? {
-            if view.identifier?.rawValue == id { return view }
-            for child in view.subviews { if let found = find(child, id) { return found } }
+        func find<T: NSView>(_ view: NSView, _ type: T.Type, _ id: String? = nil) -> T? {
+            if let match = view as? T, id == nil || view.identifier?.rawValue == id { return match }
+            for child in view.subviews { if let found = find(child, type, id) { return found } }
             return nil
         }
         try await eventually("Search rows") {
             workspace.view.layoutSubtreeIfNeeded()
-            return (find(workspace.view, "searchResults") as? NSTableView)?.numberOfRows == 3
+            return find(workspace.view, NSTableView.self, "searchResults")?.numberOfRows == 3
         }
-        guard let table = find(workspace.view, "searchResults") as? NSTableView else { throw Failure("Search table") }
+        guard let table = find(workspace.view, NSTableView.self, "searchResults") else { throw Failure("Search table") }
         table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
         guard table.sendAction(table.action, to: table.target) else { throw Failure("Search table action") }
-        try await eventually("Text preview") {
+        // Full documents use Monaco. The bounded context uses the native text view.
+        let deadline = ContinuousClock.now + .seconds(8)
+        while true {
             workspace.view.layoutSubtreeIfNeeded()
-            guard let text = find(workspace.view, "searchText") as? NSTextView else { return false }
-            return text.string.contains("52   😀 中文") && (text.string as NSString).substring(with: text.selectedRange()) == "TeSt42"
+            if let text = find(workspace.view, NSTextView.self, "searchText"),
+               text.string.contains("52   😀 中文"),
+               (text.string as NSString).substring(with: text.selectedRange()) == "TeSt42" { break }
+            if let web = find(workspace.view, WKWebView.self), !web.isLoading,
+               let selection = try? await web.evaluateJavaScript("window.fileman?.output('exportSelection')") as? String,
+               selection == "TeSt42", model.preview?.text.contains("52   😀 中文") == true { break }
+            guard ContinuousClock.now < deadline else { throw Failure("Text preview") }
+            try await Task.sleep(for: .milliseconds(50))
         }
         try Data("changed".utf8).write(to: file)
         model.show(hit)
@@ -1024,8 +1035,9 @@ public enum LiveWorkspaceVerification {
         pane.view.window?.contentView?.layoutSubtreeIfNeeded()
         let pathControl = pane.pathControl
         guard let cell = pathControl.cell as? NSPathCell,
-              let parent = state.segments.firstIndex(where: { $0.fullPath == folder.path }),
-              cell.pathComponentCells.indices.contains(parent) else { throw Failure("Ancestor segment") }
+              let ancestor = state.segments.firstIndex(where: { $0.fullPath == folder.path }),
+              let parent = cell.pathComponentCells.indices.first(where: { pathControl.segmentIndex(for: $0) == ancestor })
+        else { throw Failure("Ancestor segment") }
         let frame = cell.rect(of: cell.pathComponentCells[parent], withFrame: pathControl.bounds, in: pathControl)
         let point = NSPoint(x: frame.midX, y: frame.midY)
         guard !frame.isEmpty, pathControl.validate(drop, at: NSPoint(x: -1, y: -1)).isEmpty,
@@ -1285,6 +1297,66 @@ public enum LiveWorkspaceVerification {
         var expected = ["name", "size", "modified", "kind"]
         if UserDefaults.standard.bool(forKey: "fileman.showPermissions") { expected.append("permissions") }
         return expected
+    }
+
+    private static func verifyPaneLayout(_ controller: MainWindowController) throws {
+        let workspace = controller.workspaceViewController
+        let tab = workspace.activeTab
+        guard let window = controller.window, let root = window.contentView,
+              let split = window.contentViewController as? MainSplitViewController,
+              let left = workspace.pane(for: tab.left), let right = workspace.pane(for: tab.right),
+              let a = table(in: left.view), let b = table(in: right.view),
+              controller.isInspectorCollapsed else { throw Failure("Initial pane layout") }
+        let original = window.frame
+        defer { window.setFrame(original, display: false) }
+
+        func checkFit(_ table: PaneTableView) throws {
+            guard let scroll = table.enclosingScrollView, !scroll.hasHorizontalScroller,
+                  scroll.contentSize.width > 0, abs(table.frame.width - scroll.contentSize.width) <= 1,
+                  let last = table.tableColumns.lastIndex(where: { !$0.isHidden }),
+                  abs(table.rect(ofColumn: last).maxX - scroll.contentSize.width) <= 1 else {
+                throw Failure("File columns do not fit \(table.frame) in \(String(describing: table.enclosingScrollView?.contentSize))")
+            }
+        }
+
+        root.layoutSubtreeIfNeeded()
+        let initial = a.tableColumns[0].width
+        func checkSize(_ size: NSSize) throws {
+            window.setFrame(NSRect(origin: original.origin, size: size), display: false)
+            root.layoutSubtreeIfNeeded()
+            try checkFit(a)
+            try checkFit(b)
+            guard a.tableColumns.map(\.isHidden) == b.tableColumns.map(\.isHidden),
+                  abs(a.tableColumns[0].width - b.tableColumns[0].width) <= 1 else {
+                throw Failure("Unequal filename widths at \(size)")
+            }
+        }
+        for size in [original.size, UITuning.windowMinSize, NSSize(width: 1720, height: 900), original.size] {
+            try checkSize(size)
+        }
+        guard abs(initial - a.tableColumns[0].width) <= 1 else { throw Failure("Initial filename width changed") }
+        split.setInspectorCollapsed(false, animated: false)
+        defer { split.setInspectorCollapsed(true, animated: false) }
+        try checkSize(original.size)
+        // Step through the point where the last metadata column just fits.
+        let threshold = original.width - 2 * (a.tableColumns[0].width - 132)
+        for offset in -2...2 {
+            try checkSize(NSSize(width: threshold + CGFloat(offset), height: original.height))
+        }
+        try checkSize(UITuning.windowMinSize)
+        try checkSize(original.size)
+        let panes = [left.view.frame, right.view.frame]
+        for enabled in [true, false] {
+            tab.left.inlinePreview = enabled
+            left.syncPreview()
+            root.layoutSubtreeIfNeeded()
+            try checkFit(a)
+            try checkFit(b)
+            guard window.frame.size == original.size, [left.view.frame, right.view.frame] == panes else {
+                throw Failure("Preview displaced the window or pane divider")
+            }
+        }
+        print("FILEMAN_PANE_LAYOUT_PASS launch resize preview columns")
     }
 
     private static func verifyCells(in pane: FilePaneViewController, file: URL) throws {
