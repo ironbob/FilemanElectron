@@ -5,13 +5,20 @@ extension WorkspaceViewController {
     func chooseConflictStrategy(_ review: ReviewedTransfer, targetID: String) async throws -> ConflictStrategy {
         guard !isClosed else { throw CoreError.cancelled }
         guard !review.conflicts.isEmpty else { return .rename }
-        guard let window = view.window, window.attachedSheet == nil else { throw CoreError.cancelled }
+        guard let window = view.window else { throw CoreError.cancelled }
+        // Concurrent drops may finish reviewing while an earlier sheet is open.
+        // Each review has its own list of conflicts and needs its own decision.
+        while window.attachedSheet != nil {
+            guard !isClosed, view.window === window else { throw CoreError.cancelled }
+            try await Task.sleep(for: .milliseconds(120))
+        }
+        guard !isClosed, view.window === window, !Task.isCancelled else { throw CoreError.cancelled }
         let alert = NSAlert()
         alert.alertStyle = .warning
         let name = bootstrap.devices.first { $0.id == targetID }?.name ?? targetID
         alert.messageText = L10n.t("native.transfer.title", ["count": String(review.conflicts.count), "name": name])
         let message = L10n.t(review.canReplace ? "native.transfer.warning" : "native.transfer.restricted")
-        var paths = review.conflicts.prefix(5).map { $0.debugDescription }
+        var paths = Array(review.conflicts.prefix(5))
         if review.conflicts.count > 5 { paths.append("…") }
         alert.informativeText = message + "\n\n" + paths.joined(separator: "\n")
         alert.addButton(withTitle: L10n.t("native.file.cancel"))

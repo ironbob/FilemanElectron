@@ -23,12 +23,13 @@ extension WorkspaceViewController {
         (!hasOverlay || activeTab.tool is DuplicateModel) && (core as? LiveFilemanCore)?.canUndo == true
     }
 
-    func undoFiles() {
+    func undoFiles(taskID: String? = nil) {
         guard canUndoFiles, let core = core as? LiveFilemanCore else { return }
         taskCenter.submit { [weak self] in
             defer { NotificationCenter.default.post(name: .filemanMetadataChanged, object: nil) }
             do {
-                _ = try await core.undoLast()
+                if let taskID { _ = try await core.undoTask(taskID) }
+                else { _ = try await core.undoLast() }
                 (self?.activeTab.tool as? DuplicateModel)?.start()
             }
             catch CoreError.cancelled { return }

@@ -9,11 +9,13 @@ public final class SystemPasteboardService {
     private let pasteboard: NSPasteboard
     public init(pasteboard: NSPasteboard = .general) { self.pasteboard = pasteboard }
 
-    public struct Selection {
+    public struct Selection: Sendable {
         public let device: String
         public let paths: [String]
         public let cut: Bool
         public let revision: Int
+        public let archiveNames: [String]?
+        public let archiveLease: (any Sendable)?
     }
 
     private var internalFiles: Selection?
@@ -26,24 +28,37 @@ public final class SystemPasteboardService {
         let current = revision
         let paths = fileURLs().map(\.path)
         guard revision == current, !paths.isEmpty else { return nil }
-        return Selection(device: "local", paths: paths, cut: false, revision: current)
+        return Selection(device: "local", paths: paths, cut: false, revision: current, archiveNames: nil, archiveLease: nil)
     }
 
-    public func putFiles(_ paths: [String], device: String, cut: Bool) {
+    public func putFiles(_ paths: [String], device: String, cut: Bool, archiveNames: [String]? = nil,
+                         archiveLease: (any Sendable)? = nil) {
         guard !paths.isEmpty else { return }
-        if device == "local" {
+        if let archiveNames, archiveNames.count != paths.count || cut { return }
+        // A virtual member path is meaningful only to Fileman. Finder must
+        // never receive a file URL for a file which doesn't exist on disk.
+        if device == "local" && archiveNames == nil {
             copyFileURLs(paths.map { URL(fileURLWithPath: $0) })
         } else {
             pasteboard.clearContents()
             pasteboard.setString(UUID().uuidString, forType: .init("com.fileman.native.transfer"))
         }
-        internalFiles = Selection(device: device, paths: paths, cut: cut, revision: revision)
+        internalFiles = Selection(device: device, paths: paths, cut: cut, revision: revision,
+                                  archiveNames: archiveNames, archiveLease: archiveLease)
     }
 
-    public func finishMove(_ current: Int) {
-        guard revision == current, internalFiles?.revision == current else { return }
+    public func finishMove(_ current: Int, remaining: [String] = []) {
+        guard revision == current, let files = internalFiles, files.revision == current else { return }
+        if !remaining.isEmpty {
+            putFiles(remaining, device: files.device, cut: files.cut)
+            return
+        }
         internalFiles = nil
         pasteboard.clearContents()
+    }
+
+    public var containsImage: Bool {
+        pasteboard.availableType(from: [.png, .tiff]) != nil
     }
 
     public var canCreateFile: Bool {

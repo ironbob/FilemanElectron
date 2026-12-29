@@ -37,7 +37,7 @@ struct ArchiveOptions {
 
 private struct ArchiveSheet: View {
     @State var options: ArchiveOptions
-    let remote: Bool
+    let allowSevenZip: Bool
     let done: (ArchiveOptions?) -> Void
     @FocusState private var editingName: Bool
 
@@ -49,7 +49,7 @@ private struct ArchiveSheet: View {
                         .focused($editingName)
                     Picker(L10n.t("native.archive.format"), selection: $options.format) {
                         Text("ZIP").tag("zip")
-                        if !remote { Text("7z").tag("7z") }
+                        if allowSevenZip { Text("7z").tag("7z") }
                     }.pickerStyle(.segmented)
                 } footer: {
                     Text(options.filename).lineLimit(1).truncationMode(.middle)
@@ -83,16 +83,27 @@ private struct ArchiveSheet: View {
 }
 
 extension WorkspaceViewController {
-    func compress(_ paths: [String], in state: PaneState) {
+    private func archiveStem(_ paths: [String]) -> String {
+        guard paths.count == 1, let first = paths.first else { return "Archive" }
+        return ((first as NSString).lastPathComponent as NSString).deletingPathExtension
+    }
+
+    func compressZip(_ paths: [String], in state: PaneState) {
+        guard !paths.isEmpty, canPerform(.compress) else { return }
+        submit(.init(.archive, deviceID: state.deviceId, paths: paths, destination: state.path,
+                     name: archiveStem(paths) + ".zip"), selectIn: state)
+    }
+
+    func compress(_ paths: [String], in state: PaneState, sevenZip: Bool = false) {
         guard let parent = view.window, !paths.isEmpty else { return }
         let sheet = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
         sheet.title = L10n.t("native.file.compress")
         sheet.isReleasedWhenClosed = false
         let folder = state.path
         let device = state.deviceId
-        let name = paths.count == 1 ? ((paths[0] as NSString).lastPathComponent as NSString).deletingPathExtension :
-            L10n.t("native.file.archiveName")
-        let form = ArchiveSheet(options: ArchiveOptions(stem: name), remote: device != "local") { [weak self, weak sheet] options in
+        let allowSevenZip = device == "local" && (core as? LiveFilemanCore)?.supportsSevenZip == true
+        let options = ArchiveOptions(stem: archiveStem(paths), format: sevenZip && allowSevenZip ? "7z" : "zip")
+        let form = ArchiveSheet(options: options, allowSevenZip: allowSevenZip) { [weak self, weak sheet] options in
             if let sheet { sheet.sheetParent?.endSheet(sheet) }
             guard let self, let options, state.deviceId == device, state.path == folder else { return }
             self.submit(.init(.archive, deviceID: device, paths: paths, destination: folder, name: options.filename,

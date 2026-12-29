@@ -10,8 +10,11 @@ private final class FilePromiseWriter: NSObject, NSFilePromiseProviderDelegate, 
     let deviceID: String
     let path: String
     let name: String
+    let archiveLease: PackagePreview?
 
-    init(core: LiveFilemanCore, center: TaskCenter, deviceID: String, entry: FileEntry) {
+    init(core: LiveFilemanCore, center: TaskCenter, deviceID: String, entry: FileEntry,
+         archiveLease: PackagePreview?) {
+        self.archiveLease = archiveLease
         self.core = core
         self.center = center
         self.deviceID = deviceID
@@ -53,13 +56,12 @@ private final class FilePromiseWriter: NSObject, NSFilePromiseProviderDelegate, 
 extension WorkspaceViewController {
     func promisedItem(_ entry: FileEntry, in state: PaneState) -> NSFilePromiseProvider? {
         guard let live = core as? LiveFilemanCore, !isClosed, !hasOverlay,
-              !state.isLoading, state.loadError == nil, entry.kind != .symlink,
-              state.isArchive || (state.deviceType != .local && state.capabilities.canCopyFrom),
-              !entry.name.isEmpty, entry.name != ".", entry.name != "..",
-              !entry.name.contains("/"), !entry.name.contains("\0") else { return nil }
+              !state.isLoading, state.loadError == nil, entry.canPromiseFile,
+              state.isArchive || (state.deviceType != .local && state.capabilities.canCopyFrom) else { return nil }
         let inferred = entry.fileExtension.flatMap { UTType(filenameExtension: $0) }
         let fileType = inferred.flatMap { $0.conforms(to: .data) ? $0 : nil } ?? .data
-        let writer = FilePromiseWriter(core: live, center: taskCenter, deviceID: state.deviceId, entry: entry)
+        let writer = FilePromiseWriter(core: live, center: taskCenter, deviceID: state.deviceId,
+                                       entry: entry, archiveLease: state.activePackagePreview)
         let provider = NSFilePromiseProvider(fileType: (entry.isDirectory ? UTType.folder : fileType).identifier,
                                              delegate: writer)
         provider.userInfo = writer
@@ -81,5 +83,12 @@ extension WorkspaceViewController {
                 }
             }
         }
+    }
+}
+
+extension FileEntry {
+    var canPromiseFile: Bool {
+        kind != .symlink && !name.isEmpty && name != "." && name != ".." &&
+            !name.contains("/") && !name.contains("\0")
     }
 }

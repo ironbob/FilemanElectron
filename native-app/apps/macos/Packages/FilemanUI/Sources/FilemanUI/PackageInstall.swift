@@ -2,7 +2,7 @@ import AppKit
 import FilemanCoreFFI
 import SwiftUI
 
-final class PackagePreview {
+final class PackagePreview: Sendable {
     let origin: NavigationLocation
     let handle: PreviewFileHandle
     let core: LiveFilemanCore

@@ -97,16 +97,34 @@ private final class TaskProgressControl: NSControl {
     override var acceptsFirstResponder: Bool { true }
     override var intrinsicContentSize: NSSize { NSSize(width: 74, height: 26) }
 
+    private var lastProgress = 0.0
+    private var activeCount = 0
+    private var unread = 0
+
+    func setFailures(_ count: Int) {
+        unread = count
+        update(progress: lastProgress, runningCount: activeCount)
+    }
+
     func update(progress: Double, runningCount: Int) {
+        lastProgress = progress
+        activeCount = runningCount
         let idle = runningCount == 0
-        ring.isHidden = idle
-        idleIcon.isHidden = !idle
+        let failed = unread > 0
+        let single = runningCount == 1 && !failed
+        ring.isHidden = !single
+        idleIcon.isHidden = single
         ring.progress = progress
-        percentLabel.alignment = idle ? .center : .right
-        percentLabel.stringValue = idle ? L10n.t("tasks.drawer.title") : Format.percent(progress)
-        let description = idle ? L10n.t("tasks.drawer.title")
-            : L10n.t("tasks.badge.progress", ["percent": "\(Int((progress * 100).rounded()))"])
+        idleIcon.image = NSImage(systemSymbolName: failed ? "exclamationmark.circle.fill" : "checklist",
+                                 accessibilityDescription: nil)
+        idleIcon.contentTintColor = failed ? .systemRed : .labelColor
+        percentLabel.alignment = idle && !failed ? .center : .right
+        percentLabel.stringValue = failed ? String(unread) :
+            (idle ? L10n.t("tasks.drawer.title") : single ? Format.percent(progress) : String(runningCount))
+        let description = failed ? L10n.t("tasks.badge.failure", ["count": String(unread)]) :
+            (idle ? L10n.t("tasks.drawer.title") : L10n.t("tasks.badge.count", ["count": String(runningCount)]))
         setAccessibilityLabel(description)
+        setAccessibilityValue(single ? Format.percent(progress) : description)
     }
 
     override func viewDidMoveToWindow() {
@@ -225,15 +243,16 @@ public final class TaskProgressCapsule: NSGlassEffectView {
         control.setAccessibilityHelp(hint)
     }
 
+    func setFailures(_ count: Int) { control.setFailures(count) }
+
     public func bind(taskCenter: TaskCenter) {
-        taskCenter.$overallProgress.combineLatest(taskCenter.$runningCount)
-            .removeDuplicates { $0 == $1 }
+        taskCenter.$overallProgress.combineLatest(taskCenter.$runningCount, taskCenter.$pendingCount)
             .receive(on: RunLoop.main)
-            .sink { [weak self] progress, count in
-                self?.control.update(progress: progress, runningCount: count)
+            .sink { [weak self] progress, running, pending in
+                self?.control.update(progress: progress, runningCount: running + pending)
             }
             .store(in: &cancellables)
-        control.update(progress: taskCenter.overallProgress, runningCount: taskCenter.runningCount)
+        control.update(progress: taskCenter.overallProgress, runningCount: taskCenter.activeTasks.count)
     }
 
     @objc private func handlePress() {

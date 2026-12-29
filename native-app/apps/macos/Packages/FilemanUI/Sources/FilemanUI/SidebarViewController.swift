@@ -30,11 +30,16 @@ final class SidebarNode: NSObject {
 }
 
 @MainActor
-final class SidebarCellView: NSTableCellView {
+final class SidebarCellView: NSTableCellView, NSTextFieldDelegate {
     private let iconView = NSImageView()
     private let titleField = NSTextField(labelWithString: "")
     private let badgeField = NSTextField(labelWithString: "")
     private let statusDot = NSView()
+    private let removeButton = NSButton()
+    private var hoverArea: NSTrackingArea?
+    private var onRemove: (() -> Void)?
+    private var editor: NSTextField?
+    private var onRename: ((String) -> Void)?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -65,6 +70,14 @@ final class SidebarCellView: NSTableCellView {
         addSubview(titleField)
         addSubview(badgeField)
         addSubview(statusDot)
+        removeButton.translatesAutoresizingMaskIntoConstraints = false
+        removeButton.isBordered = false
+        removeButton.image = NSImage(systemSymbolName: "xmark.circle.fill", accessibilityDescription: nil)
+        removeButton.contentTintColor = .secondaryLabelColor
+        removeButton.isHidden = true
+        removeButton.target = self
+        removeButton.action = #selector(removeFavorite)
+        addSubview(removeButton)
         self.imageView = iconView
         self.textField = titleField
 
@@ -84,7 +97,11 @@ final class SidebarCellView: NSTableCellView {
             statusDot.heightAnchor.constraint(equalToConstant: 6),
 
             badgeField.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            badgeField.centerYAnchor.constraint(equalTo: centerYAnchor)
+            badgeField.centerYAnchor.constraint(equalTo: centerYAnchor),
+            removeButton.centerYAnchor.constraint(equalTo: centerYAnchor),
+            removeButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -3),
+            removeButton.widthAnchor.constraint(equalToConstant: 18),
+            removeButton.heightAnchor.constraint(equalToConstant: 18)
         ])
     }
 
@@ -109,7 +126,91 @@ final class SidebarCellView: NSTableCellView {
 
     private var dotColor: NSColor = .tertiaryLabelColor
 
-    func configure(entry: SidebarEntry) {
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverArea { removeTrackingArea(hoverArea) }
+        let area = NSTrackingArea(rect: .zero, options: [.inVisibleRect, .mouseEnteredAndExited, .activeInKeyWindow],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        hoverArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        guard onRemove != nil, editor == nil else { return }
+        removeButton.isHidden = false
+        statusDot.isHidden = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        removeButton.isHidden = true
+        statusDot.isHidden = !showsStatus
+    }
+
+    @objc private func removeFavorite() { onRemove?() }
+
+    func rename(_ name: String, save: @escaping (String) -> Void) {
+        guard let window, editor == nil else { return }
+        removeButton.isHidden = true
+        let input = NSTextField(string: name)
+        input.translatesAutoresizingMaskIntoConstraints = false
+        input.font = titleField.font
+        input.cell?.usesSingleLineMode = true
+        input.cell?.isScrollable = true
+        input.isAutomaticTextCompletionEnabled = false
+        input.delegate = self
+        input.setAccessibilityLabel(L10n.t("sidebar.menu.renameFavorite"))
+        editor = input
+        onRename = { value in if !value.isEmpty && value != name { save(value) } }
+        addSubview(input)
+        NSLayoutConstraint.activate([
+            input.leadingAnchor.constraint(equalTo: titleField.leadingAnchor, constant: -3),
+            input.centerYAnchor.constraint(equalTo: centerYAnchor),
+            input.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2)
+        ])
+        titleField.isHidden = true
+        if window.makeFirstResponder(input) { input.selectText(nil) }
+        else { finishRename(save: false) }
+    }
+
+    private func finishRename(save: Bool) {
+        guard let input = editor else { return }
+        let callback = onRename
+        editor = nil
+        onRename = nil
+        input.delegate = nil
+        let name = input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        input.removeFromSuperview()
+        titleField.isHidden = false
+        if save { callback?(name) }
+    }
+
+    func controlTextDidEndEditing(_ notification: Notification) {
+        guard let field = notification.object as? NSTextField, field === editor else { return }
+        finishRename(save: true)
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
+        guard control === editor, !textView.hasMarkedText() else { return false }
+        if command == #selector(NSResponder.cancelOperation(_:)) {
+            finishRename(save: false)
+            return true
+        }
+        if command == #selector(NSResponder.insertNewline(_:)) {
+            window?.makeFirstResponder(nil)
+            return true
+        }
+        return false
+    }
+
+    private var showsStatus = false
+
+    func configure(entry: SidebarEntry, remove: (() -> Void)? = nil) {
+        finishRename(save: false)
+        onRemove = remove
+        removeButton.isHidden = true
+        removeButton.toolTip = L10n.t("sidebar.menu.removeFromSidebar")
+        removeButton.setAccessibilityLabel(L10n.t("sidebar.menu.removeFromSidebar"))
+        showsStatus = entry.subtitleKey == nil && entry.deviceStatus != nil
         titleField.stringValue = entry.titleKey.map { L10n.t($0) } ?? entry.title ?? ""
         refreshTextColor()
         titleField.toolTip = entry.path
@@ -444,7 +545,11 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         let identifier = NSUserInterfaceItemIdentifier("SidebarCell")
         let cell = (outlineView.makeView(withIdentifier: identifier, owner: self) as? SidebarCellView)
             ?? SidebarCellView()
-        cell.configure(entry: entry)
+        if entry.id.hasPrefix("pinned.") {
+            cell.configure(entry: entry) { [weak self] in self?.removeFavorite(entry) }
+        } else {
+            cell.configure(entry: entry)
+        }
         return cell
     }
 
@@ -510,6 +615,11 @@ extension SidebarViewController: NSMenuDelegate {
     @objc private func unpin(_ sender: NSMenuItem) {
         guard let node = sender.representedObject as? SidebarNode, let entry = node.entry,
               entry.id.hasPrefix("pinned.") else { return }
+        removeFavorite(entry)
+    }
+
+    private func removeFavorite(_ entry: SidebarEntry) {
+        guard nodesByID[entry.id]?.entry?.path == entry.path, entry.id.hasPrefix("pinned.") else { return }
         workspace?.changeMetadata { try await $0.setFavorite(deviceID: entry.deviceId, path: entry.path, enabled: false) }
     }
 
@@ -544,9 +654,11 @@ extension SidebarViewController {
 
     private func addActions(to menu: NSMenu, node: SidebarNode, entry: SidebarEntry,
                             workspace: WorkspaceViewController, live: LiveFilemanCore) {
-        func item(_ key: String, checked: Bool = false, enabled: Bool = true, action: @escaping (WorkspaceViewController) -> Void) {
+        func item(_ key: String, in parent: NSMenu? = nil, checked: Bool = false, enabled: Bool = true,
+                  action: @escaping (WorkspaceViewController) -> Void) {
             let title = L10n.t(key.contains(".") ? key : "sidebar.menu." + key)
-            let command = menu.addItem(withTitle: title, action: #selector(performSidebarAction(_:)), keyEquivalent: "")
+            let command = (parent ?? menu).addItem(withTitle: title, action: #selector(performSidebarAction(_:)),
+                                                   keyEquivalent: key == "getInfo" ? "i" : "")
             command.state = checked ? .on : .off
             command.representedObject = SidebarAction { [weak self, weak workspace] in
                 guard let self, let workspace, !workspace.isClosed, self.nodesByID[node.id] === node else { return }
@@ -559,10 +671,7 @@ extension SidebarViewController {
         if case .tag = entry.kind { return }
         let root = ToolFile(deviceID: entry.deviceId, path: entry.path)
         guard let device = workspace.bootstrap.devices.first(where: { $0.id == entry.deviceId }) else { return }
-        item("openNewTab") { ws in
-            if device.status == .connected { ws.openSidebarTab(entry, split: false) }
-            else { ws.newTab(); ws.openSidebarEntry(entry) }
-        }
+        item("openNewTab") { $0.openSidebarTab(entry, split: false) }
         if case .device = entry.kind {
             menu.addItem(.separator())
             if [.android, .ios, .ohos].contains(device.deviceType), device.config?.host != nil {
@@ -593,12 +702,10 @@ extension SidebarViewController {
             }
             return
         }
-        if device.status == .connected && !workspace.hasOverlay {
+        if !workspace.hasOverlay {
             item("openSplitTab") { $0.openSidebarTab(entry, split: true) }
-            item("openOppositePane") { ws in
-                if !ws.activeTab.rightPaneVisible { ws.toggleDualPane() }
-                ws.switchActivePane()
-                ws.openSidebarEntry(entry)
+            if !workspace.showingTool {
+                item("openOppositePane") { $0.openSidebarOpposite(entry) }
             }
         }
         if entry.id.hasPrefix("pinned.") {
@@ -606,25 +713,18 @@ extension SidebarViewController {
             let group = workspace.bootstrap.sections.flatMap(\.entries).filter {
                 $0.deviceId == entry.deviceId && $0.id.hasPrefix("pinned.")
             }
-            item("renameFavorite") { ws in
-                guard let window = ws.view.window else { return }
-                let alert = NSAlert()
-                alert.messageText = L10n.t("sidebar.menu.renameFavorite")
+            item("renameFavorite") { [weak self] ws in
+                guard let self else { return }
+                let row = self.outlineView.row(forItem: node)
+                guard row >= 0 else { return }
+                self.outlineView.scrollRowToVisible(row)
+                guard let cell = self.outlineView.view(atColumn: 0, row: row, makeIfNecessary: true) as? SidebarCellView else { return }
                 let title = entry.title ?? (entry.path as NSString).lastPathComponent
                 let prefix = device.name + " · "
                 let value = device.deviceType != .local && title.hasPrefix(prefix) ? String(title.dropFirst(prefix.count)) : title
-                let name = NSTextField(string: value)
-                name.frame = .init(x: 0, y: 0, width: 310, height: 24)
-                alert.accessoryView = name
-                alert.window.initialFirstResponder = name
-                alert.addButton(withTitle: L10n.t("native.file.confirm"))
-                alert.addButton(withTitle: L10n.t("native.file.cancel"))
-                alert.beginSheetModal(for: window) { [weak ws] response in
-                    guard response == .alertFirstButtonReturn else { return }
-                    let caption = name.stringValue
-                    ws?.changeMetadata { _ in try await live.editFavorite(entry, name: caption) }
+                cell.rename(value) { [weak ws] name in
+                    ws?.changeMetadata { _ in try await live.editFavorite(entry, name: name) }
                 }
-                name.selectText(nil)
             }
             item("moveUp", enabled: group.first?.id != entry.id) { ws in
                 ws.changeMetadata { _ in try await live.editFavorite(entry, up: true) }
@@ -635,35 +735,43 @@ extension SidebarViewController {
         }
         guard device.status == .connected else { return }
         menu.addItem(.separator())
-        if workspace.canAnalyze(entry) && device.deviceType != .ios {
+        if workspace.canAnalyze(entry) {
             item("findDuplicates") { ws in
                 let tool = DuplicateModel(core: live, root: root, deviceName: device.name, taskCenter: ws.taskCenter)
                 ws.openTool(tool)
                 tool.start()
             }
-            if device.capabilities.canGrepContent {
+            if device.deviceType != .ios && device.capabilities.canGrepContent {
                 item("searchInFolder") { $0.openTool(ContentSearchModel(core: live, root: root, deviceName: device.name)) }
             }
         }
         item("native.file.searchNames") { $0.openTool(NameSearch(core: live, root: root, hidden: $0.showHidden)) }
-        if !workspace.hasOverlay {
+        if !workspace.hasOverlay && !workspace.showingTool && workspace.canAnalyze(entry) {
             let tab = workspace.activeTab
-            for pane in tab.rightPaneVisible ? [tab.left, tab.right] : [tab.left] where !pane.isArchive && pane.loadError == nil {
+            let compare = NSMenu()
+            for pane in [tab.left, tab.right] {
                 let current = ToolFile(deviceID: pane.deviceId, path: pane.path)
-                item(pane.side == .left ? "compareWithLeft" : "compareWithRight", enabled: current != root) { ws in
-                    ws.beginComparison(.init(file: root, deviceName: device.name, type: device.deviceType, kind: .dir),
-                                       .init(file: current, deviceName: pane.deviceName, type: pane.deviceType, kind: .dir))
+                let available = (pane.side == .left || tab.rightPaneVisible) && !pane.isArchive &&
+                    pane.loadError == nil && current != root
+                let target = ComparisonSource(file: current, deviceName: pane.deviceName, type: pane.deviceType, kind: .dir)
+                item(pane.side == .left ? "compareWithLeft" : "compareWithRight", in: compare, enabled: available) { ws in
+                    ws.beginComparison(.init(file: root, deviceName: device.name, type: device.deviceType, kind: .dir), target)
                 }
             }
+            menu.addItem(withTitle: L10n.t("sidebar.menu.compareDir"), action: nil, keyEquivalent: "").submenu = compare
         }
         menu.addItem(.separator())
-        if device.deviceType == .local {
+        let paths = NSMenu()
+        item("fileList.menu.copyPathPosix", in: paths) { $0.clipboard.copyString(entry.path) }
+        if device.deviceType == .local && !entry.path.contains("::") {
             item("revealInFinder") { $0.clipboard.revealInFinder(URL(fileURLWithPath: entry.path)) }
             item("openInTerminal") { $0.openTerminal(at: entry.path) }
-            item("native.file.copyURI") { $0.clipboard.copyString(URL(fileURLWithPath: entry.path).absoluteString) }
+            item("fileList.menu.copyPathUri", in: paths) {
+                $0.clipboard.copyString(URL(fileURLWithPath: entry.path, isDirectory: false).absoluteString)
+            }
         }
-        item("native.file.copyPath") { $0.clipboard.copyString(entry.path) }
-        item("native.file.copyName") { $0.clipboard.copyString((entry.path as NSString).lastPathComponent) }
+        item("fileList.menu.copyPathName", in: paths) { $0.clipboard.copyString((entry.path as NSString).lastPathComponent) }
+        menu.addItem(withTitle: L10n.t("fileList.menu.copyPath"), action: nil, keyEquivalent: "").submenu = paths
         item("getInfo") { ws in
             Task {
                 do {

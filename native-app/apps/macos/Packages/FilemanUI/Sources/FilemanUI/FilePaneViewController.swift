@@ -11,7 +11,7 @@ protocol FilePaneDelegate: AnyObject {
     var showHidden: Bool { get }
     var mediaThumbnails: MediaThumbnails { get }
     func filePane(_ pane: FilePaneViewController, enterColumn path: String, selecting entryPath: String?)
-    func applyColor(_ color: FileColorTag?)
+    func applyColor(_ color: FileColorTag?, device: String, paths: [String])
     func run(_ command: FileCommand)
     func canPerform(_ command: FileCommand) -> Bool
     func promisedItem(_ entry: FileEntry, in state: PaneState) -> NSFilePromiseProvider?
@@ -1367,53 +1367,211 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
 }
 
 extension FilePaneViewController: NSTextFieldDelegate {
+    private struct MenuSelection {
+        let device: String
+        let directory: String
+        let paths: [String]
+        let target: FileEntry?
+        let other: String?
+        let side: PaneSide
+    }
+
+    private enum Compression { case zip, sevenZip }
+
+    private struct MenuAction {
+        let selection: MenuSelection
+        let command: FileCommand
+        var compression: Compression? = nil
+    }
+
     private func contextMenu(at index: Int) -> NSMenu? {
+        guard let workspace = delegate as? WorkspaceViewController else { return nil }
+        workspace.filePaneDidRequestFocus(self)
         focusCurrentRepresentation()
-        if state.entries.indices.contains(index) {
-            if !state.selectedRows.contains(index) { selectEntry(at: index) }
-            state.select(rows: state.selectedRows, primary: index)
-        } else {
+        let background = !state.entries.indices.contains(index)
+        if background {
             tableView.deselectAll(nil)
             gridView.deselectAll(nil)
             handleSelectionChanged()
+        } else {
+            if !state.selectedRows.contains(index) { selectEntry(at: index) }
+            state.select(rows: state.selectedRows, primary: index)
+            syncPreview()
         }
+        let other = state.side == .left ? workspace.activeTab.right : workspace.activeTab.left
+        let snapshot = MenuSelection(device: state.deviceId, directory: state.path, paths: state.selectedPaths,
+            target: state.primarySelection,
+            other: workspace.activeTab.rightPaneVisible && other.deviceId == state.deviceId ? other.path : nil,
+            side: state.side)
         let menu = NSMenu()
-        let groups: [[FileCommand]] = [
-            [.open, .openDefault, .openFolderTab, .openSplitTab, .preview, .analyzeText, .editText, .forceHex, .info, .showParent, .reveal],
-            [.pictures, .recursivePictures, .archiveTree],
-            [.newFolder, .newFile, .fromClipboard, .symlink, .rename, .batchRename, .duplicate, .alias, .permissions, .favorite, .pinFolder],
-            [.cut, .copy, .copyPath, .paste, .moveHere, .copyToOther, .moveToOther],
-            [.compare, .checksum, .compareChecksum, .findDuplicates, .recursiveSearch, .searchNames, .searchContent, .analyzeSpace], [.compress, .browseArchive, .browseAPK, .extract, .installAPK, .installHAP, .editImage, .convertImage, .convertVideo], [.deviceScreenshot, .deviceLog], [.trash, .delete], [.invert, .inlinePreview, .refresh, .hidden, .copyFolder, .revealFolder, .terminal]
+        let groups: [[FileCommand]] = background ? [
+            [.refresh, .invert],
+            [.newFolder, .newFile, .fromClipboard, .symlink, .paste, .moveHere],
+            [.favorite, .hidden, .goTo, .inlinePreview],
+            [.findDuplicates, .searchNames, .searchContent, .analyzeSpace, .recursiveSearch],
+            [.revealFolder, .terminal, .copyPath],
+            [.deviceScreenshot, .deviceLog]
+        ] : [
+            [.open, .openDefault, .openFolderTab, .openSplitTab, .preview, .showParent],
+            [.pictures, .recursivePictures, .analyzeText, .editText, .forceHex],
+            [.info, .rename, .batchRename, .duplicate, .alias, .permissions, .pinFolder],
+            [.cut, .copy, .copyPath, .copyToOther, .moveToOther],
+            [.compare, .checksum, .compareChecksum, .findDuplicates, .searchNames, .searchContent, .analyzeSpace],
+            [.compress, .archiveTree, .browseArchive, .browseAPK, .extract, .installAPK, .installHAP,
+             .editImage, .convertImage, .convertVideo],
+            [.reveal, .terminal],
+            [.trash, .delete]
         ]
+        var grouped = Set<FileCommand>()
+        if let target = snapshot.target, snapshot.paths.count == 1, state.deviceType == .local,
+           FileKindRegistry.resolve(target.name)?.kind == "zip", workspace.canPerform(.archiveTree) {
+            let zip = NSMenu()
+            let choices: [(FileCommand, String)] = [(.browseArchive, "browseZip"), (.browseAPK, "browseZip"),
+                (.archiveTree, "treePreviewZip"), (.extract, "extractZip"), (.forceHex, "openAsHex")]
+            for (command, key) in choices where workspace.canPerform(command) {
+                let child = menuItem(command, selection: snapshot)
+                child.title = L10n.t("fileList.menu." + key)
+                if command == .browseArchive || command == .browseAPK {
+                    child.keyEquivalent = "o"
+                    child.keyEquivalentModifierMask = .command
+                }
+                zip.addItem(child)
+                grouped.insert(command)
+            }
+            menu.addItem(withTitle: L10n.t("fileList.menu.zipMenu"), action: nil, keyEquivalent: "").submenu = zip
+            if !["apk", "hap"].contains(target.fileExtension?.lowercased() ?? "") { grouped.insert(.open) }
+        }
         for group in groups {
-            let enabled = group.filter { delegate?.canPerform($0) == true }
+            let enabled = group.filter { !grouped.contains($0) && ($0 == .copyPath || workspace.canPerform($0)) }
             guard !enabled.isEmpty else { continue }
             if !menu.items.isEmpty { menu.addItem(.separator()) }
-            for command in enabled {
+            for command in enabled where !grouped.contains(command) {
                 if command == .invert {
                     menu.addItem(withTitle: L10n.t("native.menu.selectAll"),
                                  action: #selector(NSStandardKeyBindingResponding.selectAll(_:)), keyEquivalent: "a")
                 }
-                let item = command.item()
-                if command == .copyPath {
+                let item = menuItem(command, selection: snapshot)
+                switch command {
+                case .pictures:
                     let sub = NSMenu()
-                    for variant in [FileCommand.copyPath, .copyURI, .copyName, .copyRelative]
-                        where delegate?.canPerform(variant) == true {
-                        sub.addItem(variant.item())
+                    for variant in [FileCommand.pictures, .recursivePictures] where workspace.canPerform(variant) {
+                        let child = menuItem(variant, selection: snapshot)
+                        child.title = L10n.t(variant == .pictures ? "fileList.menu.previewImages" : "fileList.menu.previewImagesRecursive")
+                        sub.addItem(child)
+                        grouped.insert(variant)
                     }
                     item.action = nil
+                    item.title = L10n.t("fileList.menu.images")
                     item.submenu = sub
+                case .compress:
+                    item.title = snapshot.paths.count == 1
+                        ? L10n.t("fileList.menu.archiveItem", ["name": snapshot.target?.name ?? ""])
+                        : L10n.t("fileList.menu.archiveMulti", ["count": String(snapshot.paths.count)])
+                    if state.deviceType == .local, (workspace.core as? LiveFilemanCore)?.supportsSevenZip == true {
+                        let sub = NSMenu()
+                        for variant in [Compression.zip, .sevenZip] {
+                            let child = menuItem(.compress, selection: snapshot)
+                            child.title = L10n.t(variant == .zip ? "fileList.menu.compressZip" : "fileList.menu.compress7z")
+                            child.representedObject = MenuAction(selection: snapshot, command: .compress, compression: variant)
+                            sub.addItem(child)
+                        }
+                        item.action = nil
+                        item.submenu = sub
+                    } else {
+                        item.representedObject = MenuAction(selection: snapshot, command: .compress, compression: .zip)
+                    }
+                case .copyPath:
+                    let sub = NSMenu()
+                    let variants: [(FileCommand, String)] = [(.copyPath, "Posix"), (.copyURI, "Uri"),
+                                                            (.copyRelative, "Relative"), (.copyName, "Name")]
+                    for (variant, suffix) in variants where variant != .copyRelative || snapshot.other != nil {
+                        let child = menuItem(variant, selection: snapshot)
+                        child.title = L10n.t("fileList.menu.copyPath" + suffix)
+                        sub.addItem(child)
+                    }
+                    item.action = nil
+                    item.keyEquivalent = ""
+                    item.title = L10n.t("fileList.menu.copyPath")
+                    item.submenu = sub
+                case .hidden:
+                    item.title = L10n.t(workspace.showHidden ? "fileList.menu.hideHidden" : "fileList.menu.showHidden")
+                case .favorite:
+                    if workspace.isFavorite { item.title = L10n.t("native.file.unpin") }
+                case .preview: item.title = L10n.t("fileList.menu.quickLook")
+                case .inlinePreview: item.state = state.inlinePreview ? .on : .off
+                case .recursiveSearch: item.state = state.recursiveSearch ? .on : .off
+                case .fromClipboard:
+                    item.title = L10n.t(workspace.clipboard.containsImage ? "fileList.menu.newFromClipboardImage" :
+                                         "fileList.menu.newFromClipboardText")
+                default: break
                 }
                 menu.addItem(item)
-                if command == .open, !state.isArchive, state.deviceType == .local { addOpenWith(to: menu) }
             }
         }
-        if !state.isArchive, !state.selectedRows.isEmpty, delegate?.canPerform(.copyPath) == true {
-            if !menu.items.isEmpty { menu.addItem(.separator()) }
+        if !state.isArchive, !background {
+            menu.addItem(.separator())
             addTags(to: menu)
             addDestinations(to: menu)
         }
+        if state.deviceType == .local && !state.isArchive { addOpenWith(to: menu) }
         return menu.items.isEmpty ? nil : menu
+    }
+
+    private func menuItem(_ command: FileCommand, selection: MenuSelection) -> NSMenuItem {
+        let keys: [FileCommand: (String, NSEvent.ModifierFlags)] = [
+            .open: ("o", .command), .preview: (" ", []), .info: ("i", .command),
+            .newFolder: ("n", [.shift, .command]), .goTo: ("g", [.shift, .command]),
+            .refresh: ("r", .command), .invert: ("a", [.command, .option]), .hidden: (".", [.shift, .command]),
+            .copy: ("c", .command), .cut: ("x", .command), .paste: ("v", .command),
+            .moveHere: ("v", [.command, .option]), .duplicate: ("d", .command),
+            .copyPath: ("c", [.command, .option]), .batchRename: ("r", [.shift, .command]),
+            .trash: ("\u{8}", .command), .compare: ("d", [.shift, .command])
+        ]
+        let item = command.item(key: keys[command]?.0 ?? "", modifiers: keys[command]?.1 ?? [])
+        item.target = self
+        item.action = #selector(runMenuItem(_:))
+        item.representedObject = MenuAction(selection: selection, command: command)
+        return item
+    }
+
+    @objc private func runMenuItem(_ sender: NSMenuItem) {
+        guard let action = sender.representedObject as? MenuAction,
+              let workspace = delegate as? WorkspaceViewController else { return }
+        let saved = action.selection
+        let paths = saved.paths.isEmpty ? [saved.directory] : saved.paths
+        let target = saved.target?.path ?? saved.directory
+        switch action.command {
+        case .copyPath: workspace.clipboard.copyString(paths.joined(separator: "\n"))
+        case .copyName: workspace.clipboard.copyString(saved.target?.name ?? (saved.directory as NSString).lastPathComponent)
+        case .copyURI:
+            workspace.clipboard.copyString(paths.map { URL(fileURLWithPath: $0, isDirectory: false).absoluteString }.joined(separator: "\n"))
+        case .copyRelative:
+            if let other = saved.other, let value = workspace.core.metadata?.relativePaths(from: other, paths: [target]).first {
+                workspace.clipboard.copyString(value)
+            }
+        case .reveal: NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: target)])
+        default:
+            guard !workspace.hasOverlay, state.side == saved.side, state.deviceId == saved.device,
+                  state.path == saved.directory, workspace.pane(for: state) === self else { return }
+            workspace.filePaneDidRequestFocus(self)
+            if !saved.paths.isEmpty {
+                let indexes = state.entries.indexes(matching: Set(saved.paths))
+                guard indexes.count == saved.paths.count,
+                      let primary = indexes.first(where: { state.entries.path(at: $0) == target }) else { return }
+                if state.selectedRows != indexes || state.primaryRow != primary {
+                    applySelection(indexes, focus: primary, anchor: primary)
+                }
+            }
+            if let compression = action.compression {
+                guard workspace.canPerform(.compress) else { return }
+                switch compression {
+                case .zip: workspace.compressZip(saved.paths, in: state)
+                case .sevenZip: workspace.compress(saved.paths, in: state, sevenZip: true)
+                }
+            } else {
+                workspace.run(action.command)
+            }
+        }
     }
 
     func beginRename(_ entry: FileEntry, commit: @escaping (String) -> Void) -> Bool {
@@ -1475,8 +1633,24 @@ extension FilePaneViewController: NSTextFieldDelegate {
     // Keep the source directory alive for the lifetime of a folder drag. No
     // promise is materialized when the tab bar is the drop destination.
     private(set) var draggedFolder: (entry: FileEntry, source: PaneState, device: String)?
-    private func dragFolder(_ index: Int?) {
-        if let index, state.entries.indices.contains(index), state.entries[index].kind == .dir {
+    private(set) var draggedTransfer: PaneTransfer?
+
+    private func updateDrag(_ indexes: IndexSet) {
+        let rows = indexes.intersection(IndexSet(integersIn: state.entries.indices))
+        if state.isArchive {
+            let members = rows.map { state.entries[$0] }.filter(\.canPromiseFile)
+            draggedTransfer = members.isEmpty ? nil : PaneTransfer(device: state.deviceId, paths: members.map(\.path),
+                archiveNames: members.map(\.name), archiveLease: state.activePackagePreview)
+        } else {
+            let paths = rows.compactMap { index -> String? in
+                if state.deviceType != .local {
+                    guard state.capabilities.canCopyFrom, state.entries[index].canPromiseFile else { return nil }
+                }
+                return state.entries.path(at: index)
+            }
+            draggedTransfer = paths.isEmpty ? nil : PaneTransfer(device: state.deviceId, paths: paths)
+        }
+        if rows.count == 1, let index = rows.first, state.entries[index].kind == .dir {
             draggedFolder = (state.entries[index], state, state.deviceId)
             NotificationCenter.default.post(name: TabStripView.visibilityChanged, object: self)
         } else if draggedFolder != nil {
@@ -1487,19 +1661,19 @@ extension FilePaneViewController: NSTextFieldDelegate {
 
     func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession,
                    willBeginAt screenPoint: NSPoint, forRowIndexes rows: IndexSet) {
-        dragFolder(rows.count == 1 ? rows.first : nil)
+        updateDrag(rows)
     }
 
     func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession,
-                   endedAt screenPoint: NSPoint, operation: NSDragOperation) { dragFolder(nil) }
+                   endedAt screenPoint: NSPoint, operation: NSDragOperation) { updateDrag([]) }
 
     func collectionView(_ collectionView: NSCollectionView, draggingSession session: NSDraggingSession,
                         willBeginAt screenPoint: NSPoint, forItemsAt indexPaths: Set<IndexPath>) {
-        dragFolder(indexPaths.count == 1 ? indexPaths.first?.item : nil)
+        updateDrag(IndexSet(indexPaths.map(\.item)))
     }
 
     func collectionView(_ collectionView: NSCollectionView, draggingSession session: NSDraggingSession,
-                        endedAt screenPoint: NSPoint, dragOperation operation: NSDragOperation) { dragFolder(nil) }
+                        endedAt screenPoint: NSPoint, dragOperation operation: NSDragOperation) { updateDrag([]) }
 
     private func writer(_ index: Int) -> NSPasteboardWriting? {
         guard state.entries.indices.contains(index) else { return nil }

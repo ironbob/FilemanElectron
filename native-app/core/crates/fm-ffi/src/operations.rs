@@ -361,6 +361,67 @@ fn finish(state: &RuntimeState, mut task: FileTaskSnapshot, result: Result<(), m
     publish(state, &task);
 }
 
+/// Keep the archive member as the source in history. Bind the destination
+/// session before enqueueing, and stage only the selected member for upload.
+#[uniffi::export(async_runtime = "tokio")]
+pub async fn copy_archive_member(
+    path: String,
+    target_device_id: String,
+    directory: String,
+) -> Result<String, ffi::CoreError> {
+    let (archive, member) = model::parse_zip_virtual_path(&path);
+    let name = member.rsplit('/').next().unwrap_or_default().to_owned();
+    if !devices::valid_path(&archive)
+        || !devices::valid_path(&directory)
+        || !member.split('/').all(fm_transfer::local::valid_leaf)
+        || member.contains("::")
+    {
+        return Err(ffi::CoreError::Protocol {
+            detail: "Invalid archive member destination".into(),
+        });
+    }
+    if target_device_id == LOCAL_DEVICE_ID {
+        let destination = std::path::Path::new(&directory).join(&name);
+        return export_for_file_promise(
+            LOCAL_DEVICE_ID.into(),
+            path,
+            destination.to_string_lossy().into_owned(),
+        )
+        .await;
+    }
+    let state = runtime()?;
+    let _guard = state.devices.edit.lock().await;
+    let mut route = remote_ops::prepare(
+        &state,
+        Op::Copy,
+        LOCAL_DEVICE_ID.into(),
+        target_device_id,
+        &[archive],
+        Some(&directory),
+    )
+    .await?;
+    route.promised_name = Some(name.clone());
+    submit(
+        &state,
+        Op::Archive,
+        Some(directory),
+        model::ConflictStrategy::Skip,
+        PreparedPaths {
+            cleanup: None,
+            remote: Some(route),
+            paths: vec![path],
+            identities: vec![],
+            destinations: vec![],
+            undo_id: None,
+            install: None,
+            images: None,
+            video: None,
+            archive_name: Some(name),
+            archive_password: None,
+        },
+    )
+}
+
 /// Queue a single promised item at the exact local URL requested by AppKit.
 /// Local filesystem items use plain file URLs and never pass through this API.
 #[uniffi::export(async_runtime = "tokio")]
@@ -974,6 +1035,11 @@ async fn replay_task(task_id: String, password: Option<String>) -> Result<String
 }
 
 #[uniffi::export]
+pub fn set_duplicate_word(word: String) {
+    fm_transfer::local::set_duplicate_word(word);
+}
+
+#[uniffi::export]
 pub fn can_undo() -> bool {
     runtime().is_ok_and(|state| {
         if state.registry.active_count() > 0 {
@@ -989,8 +1055,27 @@ pub fn can_undo() -> bool {
     })
 }
 
+#[uniffi::export]
+pub fn undoable_task_id() -> Option<String> {
+    if !can_undo() {
+        return None;
+    }
+    let state = runtime().ok()?;
+    let undo = state.queue.undo.lock().unwrap();
+    undo.back().map(|step| step.id.clone())
+}
+
 #[uniffi::export(async_runtime = "tokio")]
 pub async fn undo_last() -> Result<String, ffi::CoreError> {
+    undo_current(None).await
+}
+
+#[uniffi::export(async_runtime = "tokio")]
+pub async fn undo_task(task_id: String) -> Result<String, ffi::CoreError> {
+    undo_current(Some(task_id)).await
+}
+
+async fn undo_current(expected: Option<String>) -> Result<String, ffi::CoreError> {
     let state = runtime()?;
     let step = state
         .queue
@@ -998,6 +1083,7 @@ pub async fn undo_last() -> Result<String, ffi::CoreError> {
         .lock()
         .unwrap()
         .back()
+        .filter(|step| expected.as_ref().is_none_or(|id| id == &step.id))
         .cloned()
         .ok_or_else(|| ffi::CoreError::Protocol {
             detail: "No undo available".into(),

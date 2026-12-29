@@ -18,10 +18,8 @@ extension WorkspaceViewController {
         }
     }
 
-    func applyColor(_ color: FileColorTag?) {
-        guard !activeState.isArchive else { return }
-        let paths = activeState.selectedPaths
-        let device = activeState.deviceId
+    func applyColor(_ color: FileColorTag?, device: String, paths: [String]) {
+        guard !paths.isEmpty else { return }
         changeMetadata { try await $0.setTags(deviceID: device, paths: paths, tags: color.map { [$0] } ?? []) }
     }
 
@@ -175,45 +173,77 @@ private struct PermissionForm: View {
 }
 
 extension FilePaneViewController {
-    private static let tools: [URL] = [
-        "com.microsoft.VSCode", "com.todesktop.230313mzl4w4u92", "com.googlecode.iterm2",
-        "com.sublimetext.4", "dev.zed.Zed", "com.apple.dt.Xcode", "com.apple.TextEdit", "com.apple.Terminal"
-    ].compactMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }
+    private struct AppTarget {
+        let file: URL
+        let app: URL?
+    }
 
     func addOpenWith(to menu: NSMenu) {
-        guard !Self.tools.isEmpty else { return }
-        let group = NSMenuItem(title: L10n.t("native.file.openWith"), action: nil, keyEquivalent: "")
-        let tools = NSMenu()
-        for app in Self.tools {
-            let item = NSMenuItem(title: app.deletingPathExtension().lastPathComponent,
-                                  action: #selector(openUsing(_:)), keyEquivalent: "")
-            item.representedObject = app
-            item.target = self
-            item.image = NSWorkspace.shared.icon(forFile: app.path)
-            item.image?.size = NSSize(width: 16, height: 16)
-            tools.addItem(item)
+        guard state.deviceType == .local, !state.isArchive else { return }
+        let target = state.primarySelection
+        let file = URL(fileURLWithPath: target?.path ?? state.path, isDirectory: target?.isDirectory ?? true)
+        let system = NSWorkspace.shared
+        let preferred = system.urlForApplication(toOpen: file)
+        var seen = Set<String>()
+        var apps = system.urlsForApplications(toOpen: file)
+        if let preferred { apps.insert(preferred, at: 0) }
+        apps = apps.filter { seen.insert($0.standardizedFileURL.path).inserted }.sorted { a, b in
+            if a == preferred { return b != preferred }
+            if b == preferred { return false }
+            return a.lastPathComponent.localizedStandardCompare(b.lastPathComponent) == .orderedAscending
         }
-        group.submenu = tools
-        menu.addItem(group)
+        let tools = NSMenu()
+        for app in apps {
+            let suffix = app == preferred ? L10n.t("fileList.menu.openWithDefaultSuffix") : ""
+            let title = app.deletingPathExtension().lastPathComponent + suffix
+            let item = tools.addItem(withTitle: title, action: #selector(openUsing(_:)), keyEquivalent: "")
+            item.representedObject = AppTarget(file: file, app: app)
+            item.target = self
+            item.toolTip = app.path
+            item.image = system.icon(forFile: app.path).copy() as? NSImage
+            item.image?.size = NSSize(width: 16, height: 16)
+        }
+        if apps.isEmpty {
+            let item = tools.addItem(withTitle: L10n.t("fileList.menu.openWithDefault"),
+                                     action: #selector(openUsing(_:)), keyEquivalent: "")
+            item.representedObject = AppTarget(file: file, app: nil)
+            item.target = self
+        }
+        menu.addItem(withTitle: L10n.t("native.file.openWith"), action: nil, keyEquivalent: "").submenu = tools
     }
 
     @objc private func openUsing(_ item: NSMenuItem) {
-        guard let app = item.representedObject as? URL else { return }
-        let urls = state.selectedEntries.map { URL(fileURLWithPath: $0.path) }
-        NSWorkspace.shared.open(urls, withApplicationAt: app, configuration: .init()) { _, error in
-            if let error { NSLog("Open with: %@", error.localizedDescription) }
+        guard let target = item.representedObject as? AppTarget else { return }
+        guard let app = target.app else {
+            NSWorkspace.shared.open(target.file)
+            return
+        }
+        NSWorkspace.shared.open([target.file], withApplicationAt: app, configuration: .init()) { [weak self] _, error in
+            if let error {
+                Task { @MainActor in (self?.delegate as? WorkspaceViewController)?.showFailure(error) }
+            }
         }
     }
 
+    private struct TagTarget {
+        let device: String
+        let paths: [String]
+        let color: FileColorTag?
+    }
+
     func addTags(to menu: NSMenu) {
+        let paths = state.selectedPaths
+        guard !state.isArchive, !paths.isEmpty else { return }
+        let colors = Set(state.selectedRows.flatMap { state.entries[$0].colorTags })
         let group = NSMenuItem(title: L10n.t("native.sidebar.tags"), action: nil, keyEquivalent: "")
         let tags = NSMenu()
+        tags.autoenablesItems = false
         for tag in FileColorTag.allCases {
             let item = NSMenuItem(title: L10n.t("native.sidebar.tag." + tag.rawValue),
                                   action: #selector(setTag(_:)), keyEquivalent: "")
             item.target = self
-            item.representedObject = tag.rawValue
-            item.state = state.selectedRows.allSatisfy { state.entries[$0].colorTags.contains(tag) } ? .on : .off
+            item.representedObject = TagTarget(device: state.deviceId, paths: paths, color: tag)
+            item.state = colors.count == 1 && colors.contains(tag) ? .on : .off
             item.image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil)
             item.image = item.image?.withSymbolConfiguration(.init(paletteColors: [tag.nsColor]))
             tags.addItem(item)
@@ -221,27 +251,38 @@ extension FilePaneViewController {
         tags.addItem(.separator())
         let clear = NSMenuItem(title: L10n.t("native.file.clearTags"), action: #selector(setTag(_:)), keyEquivalent: "")
         clear.target = self
+        clear.representedObject = TagTarget(device: state.deviceId, paths: paths, color: nil)
+        clear.isEnabled = !colors.isEmpty
         tags.addItem(clear)
         group.submenu = tags
         menu.addItem(group)
     }
 
     @objc private func setTag(_ sender: NSMenuItem) {
-        delegate?.applyColor((sender.representedObject as? String).flatMap(FileColorTag.init(rawValue:)))
+        guard let target = sender.representedObject as? TagTarget else { return }
+        delegate?.applyColor(target.color, device: target.device, paths: target.paths)
     }
 }
 
 extension FilePaneViewController {
+    private struct SendTarget {
+        let transfer: PaneTransfer
+        let entry: SidebarEntry
+    }
+
     func addDestinations(to menu: NSMenu) {
         guard let workspace = delegate as? WorkspaceViewController, state.capabilities.canCopyFrom else { return }
         let targets = NSMenu()
-        for device in workspace.bootstrap.devices where device.status == .connected && device.capabilities.canCopyTo {
+        let transfer = PaneTransfer(device: state.deviceId, paths: state.selectedPaths)
+        for device in workspace.bootstrap.devices where device.deviceType != .local &&
+            device.status == .connected && device.capabilities.canCopyTo {
             let group = NSMenu()
             for item in workspace.bootstrap.sections.flatMap(\.entries) where item.deviceId == device.id &&
-                item.kind == .favorite && workspace.canWrite(to: device.id, path: item.path) {
+                item.kind == .favorite && workspace.canWrite(to: device.id, path: item.path) &&
+                transfer.allows(destination: item.path, on: device.id, moving: false) {
                 let caption = item.titleKey.map { L10n.t($0) } ?? item.title ?? item.path
                 let button = group.addItem(withTitle: caption, action: #selector(sendToFavorite(_:)), keyEquivalent: "")
-                button.representedObject = item
+                button.representedObject = SendTarget(transfer: transfer, entry: item)
                 button.target = self
                 button.toolTip = item.path
             }
@@ -254,9 +295,11 @@ extension FilePaneViewController {
     }
 
     @objc private func sendToFavorite(_ sender: NSMenuItem) {
-        guard let item = sender.representedObject as? SidebarEntry, let workspace = delegate as? WorkspaceViewController,
-              !state.selectedRows.isEmpty, !state.isArchive, workspace.canWrite(to: item.deviceId, path: item.path) else { return }
-        workspace.submit(.init(.copy, deviceID: state.deviceId, targetDeviceID: item.deviceId,
-                               paths: state.selectedPaths, destination: item.path))
+        guard let target = sender.representedObject as? SendTarget, let workspace = delegate as? WorkspaceViewController,
+              workspace.canWrite(to: target.entry.deviceId, path: target.entry.path) else { return }
+        let item = target.entry
+        workspace.submit(.init(.copy, deviceID: target.transfer.device, targetDeviceID: item.deviceId,
+                               paths: target.transfer.paths, destination: item.path),
+                         selectIn: workspace.destinationPane(device: item.deviceId, path: item.path))
     }
 }

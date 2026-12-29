@@ -414,9 +414,20 @@ impl ArchiveEngine {
                 .ok_or_else(|| invalid(first))?
                 .to_owned()
         };
-        // Extraction is additive, including when re-executing a completed task.
-        let output_name = if name.is_none() && parent.join(&output_name).symlink_metadata().is_ok()
-        {
+        // Finder promises require the exact name. A new archive can take
+        // a localized copy suffix, without ever overwriting a previous result.
+        let occupied = parent.join(&output_name).symlink_metadata().is_ok();
+        let output_name = if occupied && !is_export && name.is_some() {
+            let word = fm_transfer::local::duplicate_word();
+            let (stem, suffix) = output_name.split_at(output_name.rfind('.').unwrap());
+            (1..=1000)
+                .map(|n| fm_transfer::local::numbered_name(stem, suffix, Some(&word), n))
+                .find(|leaf| {
+                    let candidate = parent.join(leaf);
+                    !candidate.try_exists().unwrap_or(true) && !candidate.is_symlink()
+                })
+                .ok_or_else(|| io_error("No free archive name"))?
+        } else if name.is_none() && occupied {
             (2..=1000)
                 .map(|i| format!("{output_name} {i}"))
                 .find(|leaf| {

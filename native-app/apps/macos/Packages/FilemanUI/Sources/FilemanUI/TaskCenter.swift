@@ -3,6 +3,10 @@ import Combine
 import FilemanCoreFFI
 import Foundation
 
+extension Notification.Name {
+    static let filemanTaskFinished = Notification.Name("fileman.taskFinished")
+}
+
 /// Main-actor projection of the Core throttled task event bus. Snapshots already
 /// arrive coalesced at ~100 ms; SwiftUI and the toolbar capsule only observe this
 /// small diffed state instead of touching Core.
@@ -15,6 +19,7 @@ public final class TaskCenter: ObservableObject {
     @Published public private(set) var speedHistory: [String: [Double]] = [:]
 
     @Published public private(set) var queuePaused = false
+    @Published var managementError: String?
     public var onUpdate: (() -> Void)?
 
     private var submissions = 0
@@ -74,13 +79,23 @@ public final class TaskCenter: ObservableObject {
     }
 
     func cancel(_ id: String) { core.cancelTask(id) }
+
+    func cancelActive(_ confirmed: Set<String>) {
+        for item in activeTasks where confirmed.contains(item.id) { cancel(item.id) }
+    }
     func toggleQueue() {
+        managementError = nil
         do {
             try core.setPaused(!queuePaused)
             queuePaused.toggle()
-        } catch { return }
+        } catch { managementError = inspectionError(error) }
     }
-    func clearHistory() { try? core.clearHistory() }
+
+    func clearHistory() {
+        managementError = nil
+        do { try core.clearHistory() }
+        catch { managementError = inspectionError(error) }
+    }
 
     private let core: FilemanCoreClient
     private var streamTask: Task<Void, Never>?
@@ -129,7 +144,13 @@ public final class TaskCenter: ObservableObject {
         runningCount > 0 || pendingCount > 0
     }
 
+    private var receivedSnapshot = false
     private func apply(_ snapshot: [FileTaskSnapshot]) {
+        let previous = Dictionary(tasks.map { ($0.id, $0.status) }, uniquingKeysWith: { _, status in status })
+        let finished = receivedSnapshot ? snapshot.filter {
+            ($0.status == .failed || $0.status == .completed) && previous[$0.id] != $0.status
+        }.sorted { ($0.completedAt ?? $0.createdAt) < ($1.completedAt ?? $1.createdAt) } : []
+        receivedSnapshot = true
         tasks = snapshot
         let running = snapshot.filter { $0.status == .running }
         let pending = snapshot.filter { $0.status == .pending }
@@ -164,5 +185,10 @@ public final class TaskCenter: ObservableObject {
         }
         speedHistory = history
         onUpdate?()
+        if canManage {
+            for task in finished {
+                NotificationCenter.default.post(name: .filemanTaskFinished, object: self, userInfo: ["task": task])
+            }
+        }
     }
 }

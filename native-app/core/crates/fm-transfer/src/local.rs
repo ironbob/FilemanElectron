@@ -190,6 +190,29 @@ fn copy_tree(
     copy_metadata(src, dst).map_err(|e| at(dst, e))
 }
 
+// The desktop has one language setting shared by all windows. Take a
+// snapshot per name search so a language switch never changes the sequence.
+static DUPLICATE_WORD: std::sync::RwLock<String> = std::sync::RwLock::new(String::new());
+
+pub fn set_duplicate_word(word: String) {
+    if valid_leaf(&word) && word.len() <= 64 {
+        *DUPLICATE_WORD.write().unwrap() = word;
+    }
+}
+
+pub fn duplicate_word() -> String {
+    let word = DUPLICATE_WORD.read().unwrap();
+    if word.is_empty() { "copy".into() } else { word.clone() }
+}
+
+pub fn numbered_name(stem: &str, suffix: &str, word: Option<&str>, n: usize) -> String {
+    match word {
+        Some(label) if n == 1 => format!("{stem} {label}{suffix}"),
+        Some(label) => format!("{stem} {label} {n}{suffix}"),
+        None => format!("{stem} {n}{suffix}"),
+    }
+}
+
 fn target_for(
     src: &Path,
     parent: &Path,
@@ -213,8 +236,10 @@ fn target_for(
             let suffix = if is_folder { None } else { src.extension() }
                 .map(|s| format!(".{}", s.to_string_lossy()))
                 .unwrap_or_default();
-            for n in 2..=100_000 {
-                let candidate = parent.join(format!("{stem} {n}{suffix}"));
+            let word = (src == target.as_path()).then(duplicate_word);
+            let first = if word.is_some() { 1 } else { 2 };
+            for n in first..=100_000 {
+                let candidate = parent.join(numbered_name(&stem, &suffix, word.as_deref(), n));
                 if !candidate.try_exists().map_err(|e| at(&candidate, e))?
                     && !candidate.is_symlink()
                 {

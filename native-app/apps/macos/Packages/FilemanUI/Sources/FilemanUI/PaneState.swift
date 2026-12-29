@@ -29,6 +29,9 @@ enum PaneLoadError: Equatable {
 @MainActor
 final class PaneState {
     var packagePreviews = [String: PackagePreview]()
+    var activePackagePreview: PackagePreview? {
+        packagePreviews.first(where: { path.hasPrefix($0.key) })?.value
+    }
     let side: PaneSide
     var deviceId: String
     var path: String

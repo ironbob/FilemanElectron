@@ -61,9 +61,20 @@ extension WorkspaceViewController {
         if state.isArchive {
             switch command {
             case .goTo, .hidden, .refresh: return true
+            case .copy, .copyToOther:
+                guard count > 0, state.deviceType == .local,
+                      !state.isLoading, state.loadError == nil, state.selectedEntries.allSatisfy(\.canPromiseFile)
+                else { return false }
+                return command == .copy || (activeTab.rightPaneVisible && other.capabilities.canCopyTo &&
+                    !other.isArchive && !other.isLoading && other.loadError == nil &&
+                    canWrite(to: other.deviceId, path: other.path))
+            case .favorite: return state.deviceType == .local && state.activePackagePreview == nil && !state.isLoading
+            case .pinFolder: return state.deviceType == .local && state.activePackagePreview == nil &&
+                count == 1 && state.primarySelection?.kind == .dir
             case .openFolderTab, .openSplitTab: return count == 1 && state.primarySelection?.kind == .dir
             case .archiveTree: return count == 1 && state.primarySelection?.canBrowseArchive == true
-            case .open, .copyName, .copyPath: return count > 0
+            case .open, .copyName: return count > 0
+            case .copyPath: return !state.path.isEmpty
             case .preview: return state.primarySelection != nil
             case .analyzeText, .forceHex: return state.primarySelection?.kind == .file
             default: return false
@@ -93,7 +104,7 @@ extension WorkspaceViewController {
         case .browseArchive:
             return count == 1 && state.deviceType == .local && caps.canRead &&
                 state.primarySelection?.canBrowseArchive == true && !["apk", "hap"].contains(state.primarySelection?.fileExtension?.lowercased() ?? "")
-        case .openDefault: return count == 1 && state.deviceType == .local && state.primarySelection?.kind == .file
+        case .openDefault: return state.deviceType == .local && state.loadError == nil
         case .openFolderTab, .openSplitTab, .pictures, .recursivePictures, .pinFolder:
             return count == 1 && state.primarySelection?.kind == .dir && caps.canList
         case .forceHex: return count == 1 && caps.canRead && state.primarySelection?.kind == .file
@@ -142,7 +153,8 @@ extension WorkspaceViewController {
                 (state.deviceType == .local ? state.primarySelection?.canBrowseArchive == true : state.primarySelection?.fileExtension?.lowercased() == "zip")
         case .newFolder: return writable && caps.canMkdir
         case .newFile: return writable
-        case .copyPath, .copyName: return count > 0
+        case .copyPath: return !state.path.isEmpty
+        case .copyName: return count > 0
         case .copyURI: return count > 0 && state.deviceType == .local
         case .copyRelative: return count > 0 && activeTab.rightPaneVisible && other.deviceId == state.deviceId
         case .favorite: return !state.isLoading && state.loadError == nil
@@ -165,13 +177,19 @@ extension WorkspaceViewController {
         case .paste, .moveHere:
             guard writable, let files = clipboard.selection,
                   let source = bootstrap.devices.first(where: { $0.id == files.device && $0.status == .connected }) else { return false }
-            if command == .moveHere || files.cut {
+            let moving = command == .moveHere || files.cut
+            if files.archiveNames != nil { return !moving && caps.canCopyTo }
+            guard PaneTransfer(device: files.device, paths: files.paths)
+                .allows(destination: state.path, on: state.deviceId, moving: moving) else { return false }
+            if moving {
                 return files.device == state.deviceId ? caps.canMove : source.capabilities.canMoveFrom && caps.canMoveTo
             }
             return caps.canCopyTo && source.capabilities.canCopyFrom
-        case .copyToOther: return otherReady && count > 0 && caps.canCopyFrom && other.capabilities.canCopyTo
-        case .moveToOther: return writable && otherReady && count > 0 &&
-            (other.deviceId == state.deviceId ? caps.canMove : caps.canMoveFrom && other.capabilities.canMoveTo)
+        case .copyToOther, .moveToOther:
+            guard otherReady && count > 0, PaneTransfer(device: state.deviceId, paths: state.selectedPaths)
+                .allows(destination: other.path, on: other.deviceId, moving: command == .moveToOther) else { return false }
+            if command == .copyToOther { return caps.canCopyFrom && other.capabilities.canCopyTo }
+            return writable && (other.deviceId == state.deviceId ? caps.canMove : caps.canMoveFrom && other.capabilities.canMoveTo)
         case .trash:
             return count > 0 && writable && caps.canRecycle && (state.deviceType == .local ||
                 state.selectedPaths.allSatisfy { !$0.split(separator: "/").contains(".fileman-recycle-bin") && canWrite(to: state.deviceId, path: $0) })
@@ -221,7 +239,7 @@ extension WorkspaceViewController {
         case .archiveTree:
             if let entry = state.primarySelection { accessArchive(entry, in: state, extract: false, tree: true) }
         case .openDefault:
-            if let path = paths.first { board.open(URL(fileURLWithPath: path)) }
+            board.open(URL(fileURLWithPath: state.primarySelection?.path ?? state.path))
         case .forceHex: preview(asHex: true)
         case .pictures, .recursivePictures:
             if let entry = state.primarySelection {
@@ -249,7 +267,9 @@ extension WorkspaceViewController {
             }
         case .copyFolder: board.copyString(state.path)
         case .revealFolder: NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: state.path)])
-        case .terminal: openTerminal(at: state.path)
+        case .terminal:
+            let directory = state.primarySelection.map { $0.isDirectory ? $0.path : ($0.path as NSString).deletingLastPathComponent }
+            openTerminal(at: directory ?? state.path)
         case .copyPath: copySelectedPaths()
         case .copyURI: board.copyString(paths.map { URL(fileURLWithPath: $0, isDirectory: false).absoluteString }.joined(separator: "\n"))
         case .copyName: board.copyString(state.selectedEntries.map(\.name).joined(separator: "\n"))
@@ -280,7 +300,10 @@ extension WorkspaceViewController {
                 infoWindows[key] = info
                 info.showWindow(nil)
             } else if let entry = state.primarySelection { showInfo(entry, device: state.deviceId) }
-        case .copy, .cut: board.putFiles(paths, device: state.deviceId, cut: command == .cut)
+        case .copy, .cut:
+            board.putFiles(paths, device: state.deviceId, cut: command == .cut,
+                           archiveNames: state.isArchive ? state.selectedEntries.map(\.name) : nil,
+                           archiveLease: state.activePackagePreview)
         case .compare: beginComparison()
         case .analyzeSpace:
             analyzeSpace(.init(deviceID: state.deviceId, path: state.primarySelection?.path ?? state.path),
@@ -318,16 +341,13 @@ extension WorkspaceViewController {
         case .extract:
             if let entry = state.primarySelection { accessArchive(entry, in: state, extract: true) }
         case .newFile, .newFolder:
-            let dir = state.path
-            let operation: FileOperationType = command == .newFolder ? .mkdir : .touch
-            ask(command, value: L10n.t(command == .newFolder ? "native.file.folderName" : "native.file.fileName")) { [weak self] name in
-                self?.submit(.init(operation, deviceID: state.deviceId, destination: dir, name: name), selectIn: state)
-            }
+            presentCreateItem(command)
         case .batchRename: renameBatch(paths, in: state)
         case .rename:
             guard let entry = state.primarySelection else { return }
             let location = state.currentLocation
-            let commit: (String) -> Void = { [weak self] name in
+            let commit: (String) -> Void = { [weak self] value in
+                let name = value.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !name.isEmpty, name != entry.name, state.currentLocation == location else { return }
                 self?.submit(.init(.rename, deviceID: location.deviceId, paths: [entry.path], name: name), selectIn: state)
             }
@@ -357,6 +377,11 @@ extension WorkspaceViewController {
         case .duplicate:
             submit(.init(.copy, deviceID: state.deviceId, paths: paths, destination: state.path), selectIn: state)
         case .copyToOther, .moveToOther:
+            if state.isArchive {
+                copyMembers(paths, names: state.selectedEntries.map(\.name), lease: state.activePackagePreview,
+                            device: other.deviceId, directory: other.path, selectIn: other)
+                return
+            }
             let request = FileRequest(command == .copyToOther ? .copy : .move, deviceID: state.deviceId,
                                       targetDeviceID: other.deviceId, paths: paths, destination: other.path)
             if command == .moveToOther && state.deviceId != other.deviceId {
@@ -386,17 +411,28 @@ extension WorkspaceViewController {
             do {
                 guard let self, !self.isClosed else { return }
                 let result: FileResult
-                if [.copy, .move].contains(request.operation), request.conflict == .rename,
-                   let live = core as? LiveFilemanCore,
-                   request.deviceID != "local" || request.targetDeviceID != "local" {
+                let transfer = request.operation == .copy || request.operation == .move
+                let duplicate = request.operation == .copy && request.deviceID == request.targetDeviceID &&
+                    request.paths.allSatisfy { ($0 as NSString).deletingLastPathComponent == request.destination }
+                if transfer && !duplicate && request.conflict == .rename &&
+                    request.deviceID == "local" && request.targetDeviceID == "local" {
+                    result = try await core.perform(.init(request.operation, paths: request.paths,
+                                                          destination: request.destination, conflict: .skip))
+                } else if transfer, !duplicate, request.conflict == .rename, let live = core as? LiveFilemanCore,
+                          request.deviceID != "local" || request.targetDeviceID != "local" {
                     let review = try await live.reviewTransfer(request)
                     let strategy = try await self.chooseConflictStrategy(review, targetID: request.targetDeviceID)
                     result = try await review.commit(strategy)
                 } else {
                     result = try await core.perform(request)
                 }
-                if let moveRevision, result.task.status == .completed, result.destinations.count == request.paths.count {
-                    self.clipboard.finishMove(moveRevision)
+                if let moveRevision, result.task.status == .completed {
+                    let moved = Set(result.task.progress.items.filter { $0.status == "completed" }.map(\.sourcePath))
+                    let remaining = result.destinations.count == request.paths.count
+                        ? [] : request.paths.filter { !moved.contains($0) }
+                    if remaining.count < request.paths.count {
+                        self.clipboard.finishMove(moveRevision, remaining: remaining)
+                    }
                 }
                 if [.move, .rename, .batchRename, .restore, .delete, .recycle].contains(request.operation) {
                     NotificationCenter.default.post(name: .filemanMetadataChanged, object: nil)

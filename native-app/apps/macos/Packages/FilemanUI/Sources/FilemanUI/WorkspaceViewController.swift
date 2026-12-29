@@ -39,6 +39,7 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
     var directoryObservers = [String: DirectoryObserver]()
     var remoteRefresh: Task<Void, Never>?
     var refreshTasks = [String: Task<Void, Never>]()
+    var onMessage: ((String) -> Void)?
     var onSidebarRefresh: (([SidebarSectionModel]) -> Void)?
     var bootstrap: WorkspaceBootstrap
     private let iconProvider: SystemIconProvider
@@ -777,15 +778,16 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
     }
 
     func openRecentTab(_ entry: SidebarEntry) {
-        if entry.deviceStatus == .disconnected {
-            newTab()
-            openSidebarEntry(entry)
-        } else {
-            openSidebarTab(entry, split: false)
-        }
+        openSidebarTab(entry, split: false)
     }
 
     func openSidebarTab(_ entry: SidebarEntry, split: Bool, source: PaneState? = nil) {
+        if entry.deviceStatus == .disconnected {
+            connectSidebarEntry(entry) { workspace, connected in
+                workspace.openSidebarTab(connected, split: split, source: source)
+            }
+            return
+        }
         let current = activeState
         let left = makePaneState(side: .left, location: .init(deviceId: entry.deviceId, path: entry.path), sidebarID: entry.id)
         let right = makePaneState(side: .right, location: .init(deviceId: current.deviceId, path: current.path), sidebarID: current.sidebarID)
@@ -803,42 +805,67 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
             openTool(TaggedFiles(core: live, tag: tag))
             return
         }
+        if entry.deviceStatus == .disconnected {
+            connectSidebarEntry(entry) { workspace, connected in workspace.openSidebarEntry(connected) }
+            return
+        }
         if showingTool { newTab() }
         closeOverlay()
-        if entry.deviceStatus == .disconnected, let live = core as? LiveFilemanCore {
-            let device = bootstrap.devices.first { $0.id == entry.deviceId }
-            if entry.pairingStatus == .unpaired, let window = view.window {
-                if entry.deviceType == .ios {
-                    DeviceSheet.present(core: live, on: window, selected: device)
-                } else {
-                    showFailure(CoreError.pairingRequired(deviceId: entry.deviceId))
-                }
-                return
-            }
-            let state = activeState
-            let original = state.currentLocation
-            Task { [weak self] in
-                do {
-                    try await live.connect(entry.deviceId)
-                    guard let self else { return }
-                    let workspace = try await live.workspace()
-                    NotificationCenter.default.post(name: .filemanMetadataChanged, object: nil)
-                    guard state === self.activeState, state.currentLocation == original,
-                          let connected = workspace.sections.flatMap(\.entries).first(where: { $0.deviceId == entry.deviceId && $0.deviceStatus == .connected }),
-                          connected.deviceStatus == .connected else { return }
-                    self.bootstrap = workspace
-                    var destination = connected
-                    destination.path = entry.path
-                    destination.title = entry.title
-                    self.openSidebarEntry(destination)
-                } catch CoreError.authRequired {
-                    if let window = self?.view.window { DeviceSheet.present(core: live, on: window, selected: device) }
-                } catch CoreError.pairingRequired where entry.deviceType == .ios {
-                    if let window = self?.view.window { DeviceSheet.present(core: live, on: window, selected: device) }
-                } catch { self?.showFailure(error) }
+        navigateSidebar(entry, in: activeState)
+    }
+
+    func openSidebarOpposite(_ entry: SidebarEntry) {
+        guard !showingTool, !hasOverlay else { return }
+        if entry.deviceStatus == .disconnected {
+            connectSidebarEntry(entry) { workspace, connected in workspace.openSidebarOpposite(connected) }
+            return
+        }
+        if !activeTab.rightPaneVisible {
+            toggleDualPane()
+            navigateSidebar(entry, in: activeTab.right)
+        } else {
+            navigateSidebar(entry, in: activeTab.activeSide == .left ? activeTab.right : activeTab.left)
+        }
+    }
+
+    private func connectSidebarEntry(_ entry: SidebarEntry,
+                                     completion: @escaping (WorkspaceViewController, SidebarEntry) -> Void) {
+        guard let live = core as? LiveFilemanCore else { return }
+        let device = bootstrap.devices.first { $0.id == entry.deviceId }
+        if entry.pairingStatus == .unpaired, let window = view.window {
+            if entry.deviceType == .ios {
+                DeviceSheet.present(core: live, on: window, selected: device)
+            } else {
+                showFailure(CoreError.pairingRequired(deviceId: entry.deviceId))
             }
             return
         }
+        let state = activeState
+        let original = state.currentLocation
+        Task { [weak self] in
+            do {
+                try await live.connect(entry.deviceId)
+                guard let self, !self.isClosed else { return }
+                let workspace = try await live.workspace()
+                NotificationCenter.default.post(name: .filemanMetadataChanged, object: nil)
+                guard !self.isClosed, state === self.activeState, state.currentLocation == original,
+                      let connected = workspace.sections.flatMap(\.entries).first(where: { $0.deviceId == entry.deviceId && $0.deviceStatus == .connected }),
+                      connected.deviceStatus == .connected else { return }
+                self.bootstrap = workspace
+                var destination = entry
+                destination.deviceStatus = connected.deviceStatus
+                destination.pairingStatus = connected.pairingStatus
+                destination.deviceType = connected.deviceType
+                completion(self, destination)
+            } catch CoreError.authRequired {
+                if let window = self?.view.window { DeviceSheet.present(core: live, on: window, selected: device) }
+            } catch CoreError.pairingRequired where entry.deviceType == .ios {
+                if let window = self?.view.window { DeviceSheet.present(core: live, on: window, selected: device) }
+            } catch { self?.showFailure(error) }
+        }
+    }
+
+    private func navigateSidebar(_ entry: SidebarEntry, in state: PaneState) {
         let title = entry.titleKey.map { L10n.t($0) } ?? entry.title
         let location = NavigationLocation(
             deviceId: entry.deviceId,
@@ -846,7 +873,6 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
             title: title,
             sidebarID: entry.id
         )
-        let state = activeState
         navigate(state: state, to: location, recordHistory: true)
     }
 
@@ -1096,7 +1122,12 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
     // MARK: - Tabs
 
     func revealToolFile(_ file: ToolFile) {
-        let parent = (file.path as NSString).deletingLastPathComponent
+        let parent: String
+        if let separator = file.path.range(of: "::"), !file.path[separator.upperBound...].contains("/") {
+            parent = String(file.path[..<separator.upperBound])
+        } else {
+            parent = (file.path as NSString).deletingLastPathComponent
+        }
         let state = makePaneState(side: .left, location: .init(deviceId: file.deviceID, path: parent), sidebarID: nil)
         let tab = TabSession(left: state, right: makePaneState(side: .right, location: bootstrap.defaultRight, sidebarID: nil))
         tab.rightPaneVisible = false

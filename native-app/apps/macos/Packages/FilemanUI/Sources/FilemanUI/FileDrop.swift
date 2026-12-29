@@ -2,6 +2,25 @@ import AppKit
 import FilemanCoreFFI
 import FilemanHost
 
+/// Immutable paths from the in-process drag source. Finder and other apps
+/// still consume file URLs or promises.
+struct PaneTransfer {
+    let device: String
+    let paths: [String]
+    var archiveNames: [String]? = nil
+    var archiveLease: PackagePreview? = nil
+
+    func allows(destination: String, on target: String, moving: Bool) -> Bool {
+        guard !paths.isEmpty else { return false }
+        guard target == device else { return true }
+        for path in paths {
+            if destination == path || destination.hasPrefix(path + "/") { return false }
+            if moving && (path as NSString).deletingLastPathComponent == destination { return false }
+        }
+        return true
+    }
+}
+
 /// Inspect only advertised types while hovering. Ask for URLs or promises
 /// once, after the destination and operation have been accepted.
 @MainActor
@@ -11,16 +30,22 @@ struct FileDrop {
     let board: NSPasteboard
     let mask: NSDragOperation
     let internalMove: Bool
+    let transfer: PaneTransfer?
 
     init(_ info: NSDraggingInfo) {
-        self.init(board: info.draggingPasteboard, mask: info.draggingSourceOperationMask,
-                  internalMove: info.draggingSource != nil && !NSEvent.modifierFlags.contains(.option))
+        let pane = ((info.draggingSource as? NSTableView)?.dataSource as? FilePaneViewController)
+            ?? ((info.draggingSource as? NSCollectionView)?.dataSource as? FilePaneViewController)
+        board = info.draggingPasteboard
+        mask = info.draggingSourceOperationMask
+        transfer = pane?.draggedTransfer
+        internalMove = transfer != nil && !NSEvent.modifierFlags.contains(.option)
     }
 
     init(board: NSPasteboard, mask: NSDragOperation, internalMove: Bool) {
         self.board = board
         self.mask = mask
         self.internalMove = internalMove
+        transfer = nil
     }
 
     var hasURLs: Bool { board.availableType(from: [.fileURL]) != nil }
@@ -54,10 +79,25 @@ extension WorkspaceViewController {
         return mount?.isReadOnlyVolume != true
     }
 
+    func destinationPane(device: String, path: String) -> PaneState? {
+        guard !showingTool else { return nil }
+        let states = activeTab.rightPaneVisible ? [activeTab.left, activeTab.right] : [activeTab.left]
+        return states.first { $0.deviceId == device && $0.path == path }
+    }
+
     func operation(for drop: FileDrop, deviceID: String, path: String) -> NSDragOperation {
         guard !hasOverlay, canWrite(to: deviceID, path: path),
               let device = bootstrap.devices.first(where: { $0.id == deviceID }),
               device.capabilities.canCopyTo else { return [] }
+        if let transfer = drop.transfer {
+            guard let source = bootstrap.devices.first(where: { $0.id == transfer.device && $0.status == .connected }),
+                  source.capabilities.canCopyFrom else { return [] }
+            let moving = transfer.archiveNames == nil && drop.internalMove && transfer.device == deviceID && drop.mask.contains(.move) &&
+                device.capabilities.canMove && transfer.paths.allSatisfy { canWrite(to: deviceID, path: $0) }
+            guard transfer.allows(destination: path, on: deviceID, moving: moving) else { return [] }
+            if moving { return .move }
+            return drop.mask.contains(.copy) ? .copy : []
+        }
         if drop.hasURLs {
             if device.deviceType == .local, drop.internalMove, drop.mask.contains(.move),
                device.capabilities.canMoveTo { return .move }
@@ -71,6 +111,17 @@ extension WorkspaceViewController {
     func accept(_ drop: FileDrop, deviceID: String, path: String, selectIn state: PaneState?) -> Bool {
         let action = operation(for: drop, deviceID: deviceID, path: path)
         guard !action.isEmpty else { return false }
+        let destinationPane = state ?? self.destinationPane(device: deviceID, path: path)
+        if let transfer = drop.transfer {
+            if let names = transfer.archiveNames {
+                copyMembers(transfer.paths, names: names, lease: transfer.archiveLease,
+                            device: deviceID, directory: path, selectIn: destinationPane)
+                return true
+            }
+            submit(.init(action == .move ? .move : .copy, deviceID: transfer.device, targetDeviceID: deviceID,
+                         paths: transfer.paths, destination: path), selectIn: destinationPane)
+            return true
+        }
         if !drop.hasURLs {
             guard let receivers = drop.board.readObjects(forClasses: [NSFilePromiseReceiver.self]) as? [NSFilePromiseReceiver],
                   !receivers.isEmpty else { return false }
@@ -78,9 +129,10 @@ extension WorkspaceViewController {
             return true
         }
         let urls = SystemPasteboardService(pasteboard: drop.board).fileURLs()
-        guard !urls.isEmpty else { return false }
+        let files = PaneTransfer(device: "local", paths: urls.map(\.path))
+        guard files.allows(destination: path, on: deviceID, moving: action == .move) else { return false }
         submit(.init(action == .move ? .move : .copy, targetDeviceID: deviceID,
-                     paths: urls.map(\.path), destination: path), selectIn: state)
+                     paths: files.paths, destination: path), selectIn: destinationPane)
         return true
     }
 }

@@ -46,6 +46,7 @@ public enum L10n {
 
     public static func configure(language: AppLanguage) {
         self.language = language
+        LiveFilemanCore.setDuplicateWord(t("tasks.duplicateWord"))
     }
 
     public static func t(_ key: String, _ args: [String: String] = [:]) -> String {

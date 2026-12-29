@@ -132,10 +132,10 @@ private extension FileTaskSnapshot {
                   progress: .init(currentFile: p.currentFile, currentFileIndex: Int(p.currentFileIndex),
                                   totalFiles: Int(p.totalFiles), bytesTransferred: p.bytesTransferred,
                                   totalBytes: p.totalBytes, speed: p.speed, currentPercent: p.currentPercent,
-                                  items: [.imageConvert, .videoConvert, .appInstall].contains(operation) ? p.itemResults.map {
+                                  items: p.itemResults.map {
                                       TaskItem(sourcePath: $0.sourcePath, targetPath: $0.targetPath,
                                                status: $0.status, error: $0.error)
-                                  } : []),
+                                  }),
                   sourceDeviceId: raw.sourceDeviceId, targetDeviceId: raw.targetDeviceId,
                   targetPath: raw.targetPath, sourcePaths: raw.sourcePaths,
                   createdAt: Date(timeIntervalSince1970: Double(raw.createdAt)),
@@ -197,6 +197,7 @@ func translated(_ error: Error) -> Error {
 /// the Rust runtime and the thread-safe event projection above.
 public final class LiveFilemanCore: FilemanCoreClient {
     public var metadata: (any FileMetadataClient)? { self }
+    public var supportsSevenZip: Bool { host.host.resolveBundledTool(.sevenZip) != nil }
     private let host: NativeHost
     private let events = CoreEvents()
     private let dataDirectory: URL
@@ -533,6 +534,14 @@ public final class LiveFilemanCore: FilemanCoreClient {
     }
 
     /// Finder supplies the final URL. Never substitute the source name or return a preview cache.
+    public func copyArchiveMember(_ path: String, targetDeviceID: String, directory: String) async throws -> [String] {
+        do {
+            let id = try await FilemanRust.copyArchiveMember(path: path, targetDeviceId: targetDeviceID,
+                                                             directory: directory)
+            return try await completedTask(id).destinations
+        } catch { throw translated(error) }
+    }
+
     public func exportForFilePromise(deviceID: String, path: String, to destination: URL) async throws {
         guard destination.isFileURL, destination.host == nil || destination.host == "" || destination.host == "localhost"
         else { throw CoreError.protocolError("Expected a local file URL") }
@@ -593,6 +602,17 @@ public final class LiveFilemanCore: FilemanCoreClient {
     }
 
     public var canUndo: Bool { FilemanRust.canUndo() }
+    public static func setDuplicateWord(_ word: String) {
+        FilemanRust.setDuplicateWord(word: word)
+    }
+
+    public var undoableTaskID: String? { FilemanRust.undoableTaskId() }
+
+    public func undoTask(_ id: String) async throws -> FileResult {
+        do { return try await completedTask(FilemanRust.undoTask(taskId: id)) }
+        catch { throw translated(error) }
+    }
+
     public func undoLast() async throws -> FileResult {
         do { return try await completedTask(FilemanRust.undoLast()) }
         catch { throw translated(error) }
@@ -626,7 +646,8 @@ public final class LiveFilemanCore: FilemanCoreClient {
                 throw CoreError.io(result.progress.itemResults.compactMap(\.error).first ?? result.error ?? "APK_INSTALL_FAILED")
             }
             guard result.status == .completed else { throw CoreError.io(result.error ?? id) }
-            return FileResult(task: .init(result), destinations: result.progress.itemResults.compactMap(\.targetPath))
+            let destinations = result.progress.itemResults.compactMap { $0.status == "completed" ? $0.targetPath : nil }
+            return FileResult(task: .init(result), destinations: destinations)
         } catch { throw translated(error) }
     }
 

@@ -37,6 +37,11 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
     private var capsuleView: TaskProgressCapsule?
 
     private var quickJumpController: QuickJumpController?
+    private var openedFailure = false
+    private var closedDrawer = false
+    private var unreadFailures = 0
+    private var lastFailureID: String?
+    private let notices = TaskNotices()
     private var lastToolbarState: WorkspaceToolbarState?
     private var readyWorkItem: DispatchWorkItem?
 
@@ -63,6 +68,7 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
     public var onClosed: (() -> Void)?
     public func windowWillClose(_ notification: Notification) {
         readyWorkItem?.cancel()
+        notices.dismissAll()
         workspaceViewController.windowWillClose()
         for info in Array(workspaceViewController.infoWindows.values) { info.close() }
         quickJumpController?.closePanel()
@@ -134,6 +140,10 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
         sidebarViewController.onSelectEntry = { [weak self] entry in
             self?.workspaceViewController.openSidebarEntry(entry)
         }
+        workspaceViewController.onMessage = { [weak self] message in
+            guard let self else { return }
+            self.notices.showMessage(message, in: self.workspaceViewController.view)
+        }
         workspaceViewController.onSidebarRefresh = { [weak self] sections in
             guard let self else { return }
             self.sidebarViewController.configure(sections: sections, selectedID: self.workspaceViewController.activeState.sidebarID)
@@ -147,9 +157,17 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
         workspaceViewController.onContentReady = { [weak self] in
             self?.handleContentReady()
         }
+        inspectorViewController.drawer.close = { [weak self] in self?.closeDrawer() }
         splitViewController.onInspectorVisibilityChange = { [weak self] visible in
-            self?.updateCapsuleTooltip(inspectorVisible: visible)
+            guard let self else { return }
+            if visible {
+                self.unreadFailures = 0
+                self.capsuleView?.setFailures(0)
+            }
+            self.updateCapsuleTooltip(inspectorVisible: visible)
         }
+        NotificationCenter.default.addObserver(self, selector: #selector(taskFinished(_:)),
+                                               name: .filemanTaskFinished, object: nil)
 
         let initialSidebarID = launchConfig.openStress ? "fav.stress" : workspaceViewController.activeState.sidebarID
         sidebarViewController.configure(sections: bootstrap.sections, selectedID: initialSidebarID)
@@ -663,7 +681,52 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
     }
 
     @objc public func toggleTaskDrawerAction(_ sender: Any?) {
-        splitViewController.toggleInspectorDrawer(animated: true)
+        if isInspectorCollapsed {
+            showDrawer(taskID: unreadFailures > 0 ? lastFailureID : nil)
+        } else {
+            closeDrawer()
+        }
+    }
+
+    private func showDrawer(taskID: String? = nil, focus: Bool = true) {
+        let drawer = inspectorViewController.drawer
+        if let taskID {
+            drawer.history = true
+            drawer.expanded.insert(taskID)
+            drawer.selected = taskID
+        } else if taskCenter.hasActiveTasks { drawer.history = false }
+        splitViewController.setInspectorCollapsed(false, animated: true)
+        if focus { drawer.focus() }
+    }
+
+    private func closeDrawer() {
+        closedDrawer = true
+        splitViewController.setInspectorCollapsed(true, animated: true)
+        workspaceViewController.focusActivePaneNow()
+    }
+
+    @objc private func taskFinished(_ notification: Notification) {
+        guard let center = notification.object as? TaskCenter, center === taskCenter,
+              let task = notification.userInfo?["task"] as? FileTaskSnapshot,
+              let window, window.isMainWindow, !workspaceViewController.isClosed else { return }
+        if task.status == .failed && isInspectorCollapsed {
+            lastFailureID = task.id
+            if !openedFailure && !closedDrawer {
+                openedFailure = true
+                showDrawer(taskID: task.id, focus: false)
+            } else {
+                unreadFailures += 1
+                capsuleView?.setFailures(unreadFailures)
+            }
+        }
+        var undo: (() -> Void)?
+        if task.status == .completed, workspaceViewController.canUndoFiles,
+           (core as? LiveFilemanCore)?.undoableTaskID == task.id {
+            undo = { [weak self] in self?.workspaceViewController.undoFiles(taskID: task.id) }
+        }
+        notices.show(task, in: workspaceViewController.view, undo: undo) { [weak self] in
+            self?.showDrawer(taskID: task.id)
+        }
     }
 
     @objc public func focusSearchAction(_ sender: Any?) {
@@ -719,6 +782,11 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
             closeQuickJump()
             return
         }
+        if !isInspectorCollapsed, let responder = window?.firstResponder as? NSView,
+           responder.isDescendant(of: inspectorViewController.view) {
+            closeDrawer()
+            return
+        }
         if workspaceViewController.hasOverlay {
             if let picture = workspaceViewController.activeTab.tool as? PictureModel {
                 picture.escape()
@@ -738,7 +806,7 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
             return
         }
         if !splitViewController.isInspectorCollapsed {
-            splitViewController.setInspectorCollapsed(true, animated: true)
+            closeDrawer()
             return
         }
         super.cancelOperation(sender)

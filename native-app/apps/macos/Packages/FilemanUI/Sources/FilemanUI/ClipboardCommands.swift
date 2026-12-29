@@ -7,6 +7,13 @@ extension WorkspaceViewController {
         let state = activeState
         guard let files = clipboard.selection else { return }
         let moving = move || files.cut
+        if let names = files.archiveNames {
+            if !moving {
+                copyMembers(files.paths, names: names, lease: files.archiveLease,
+                            device: state.deviceId, directory: state.path, selectIn: state)
+            }
+            return
+        }
         let location = state.currentLocation
         if moving, files.device == state.deviceId,
            files.paths.allSatisfy({ ($0 as NSString).deletingLastPathComponent == state.path }) { return }
@@ -30,52 +37,43 @@ extension WorkspaceViewController {
         }
     }
 
+    func copyMembers(_ paths: [String], names: [String], lease: (any Sendable)?,
+                     device: String, directory: String, selectIn state: PaneState?) {
+        guard let live = core as? LiveFilemanCore, paths.count == names.count,
+              canWrite(to: device, path: directory) else { return }
+        let location = state?.currentLocation
+        taskCenter.submit { [weak self] in
+            var arrived = [String]()
+            var skipped = 0
+            defer {
+                // Downloaded package previews may outlive their originating tab.
+                withExtendedLifetime(lease) {}
+                if let state, state.currentLocation == location, !arrived.isEmpty { state.selectAfterRefresh(arrived) }
+                self?.refreshVisible()
+                if skipped > 0 { self?.onMessage?(L10n.t("tasks.result.skipped", ["count": String(skipped)])) }
+            }
+            do {
+                for (path, name) in zip(paths, names) {
+                    guard !Task.isCancelled else { return }
+                    let target = (directory as NSString).appendingPathComponent(name)
+                    if (try? await live.isDirectory(deviceId: device, path: target)) != nil {
+                        skipped += 1
+                        continue
+                    }
+                    let outputs = try await live.copyArchiveMember(path, targetDeviceID: device, directory: directory)
+                    arrived.append(contentsOf: outputs)
+                }
+            } catch CoreError.cancelled { return }
+            catch { self?.showFailure(error) }
+        }
+    }
+
     func createFromClipboard() {
-        let state = activeState
-        let location = state.currentLocation
         let revision = clipboard.revision
-        guard let window = view.window, let live = core as? LiveFilemanCore,
-              let (data, image) = clipboard.payload(), revision == clipboard.revision else {
+        guard let (data, image) = clipboard.payload(), revision == clipboard.revision else {
             NSSound.beep()
             return
         }
-        let alert = NSAlert()
-        alert.messageText = L10n.t("native.file.fromClipboard")
-        let date = DateFormatter()
-        date.locale = Locale(identifier: "en_US_POSIX")
-        date.dateFormat = "yyyy-MM-dd-HH-mm-ss"
-        let stamp = date.string(from: Date())
-        let name = NSTextField(string: image == nil ? "Clipboard-\(stamp).txt" : "Screenshot-\(stamp).png")
-        name.frame = NSRect(x: 0, y: 0, width: 360, height: 25)
-        let size = Format.bytes(UInt64(data.count))
-        if let image {
-            alert.icon = image
-            let rep = image.representations.first
-            alert.informativeText = "\(rep?.pixelsWide ?? 0) × \(rep?.pixelsHigh ?? 0) · \(size)"
-        } else {
-            alert.informativeText = size + "\n" + String(String(decoding: data.prefix(800), as: UTF8.self).prefix(200))
-        }
-        alert.accessoryView = name
-        alert.window.initialFirstResponder = name
-        alert.addButton(withTitle: L10n.t("native.file.confirm"))
-        alert.addButton(withTitle: L10n.t("native.file.cancel"))
-        alert.beginSheetModal(for: window) { [weak self] answer in
-            guard let self, answer == .alertFirstButtonReturn, state.currentLocation == location else { return }
-            guard self.clipboard.revision == revision else {
-                self.showFailure(CoreError.io(L10n.t("native.file.staleBoard")))
-                return
-            }
-            let filename = name.stringValue
-            let device = state.deviceId
-            let directory = state.path
-            Task {
-                do {
-                    let path = try await live.createClipboardFile(device: device, directory: directory, name: filename, data: data)
-                    if state.currentLocation == location { state.selectAfterRefresh([path]) }
-                    self.refreshVisible()
-                } catch { self.showFailure(error) }
-            }
-        }
-        name.selectText(nil)
+        presentCreateItem(.fromClipboard, payload: .init(revision: revision, data: data, image: image))
     }
 }

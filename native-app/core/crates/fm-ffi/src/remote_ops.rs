@@ -468,6 +468,7 @@ impl Route {
         source: &FileEntry,
         parent: &str,
         strategy: ConflictStrategy,
+        creating_archive: bool,
     ) -> Result<Option<String>, CoreError> {
         // Finder has already assigned the final filename, including any suffix.
         // The final exclusive rename also protects against races after stat.
@@ -499,8 +500,12 @@ impl Route {
             stem = name.file_stem().and_then(|x| x.to_str()).unwrap_or(stem);
         }
         let ext = &source.name[stem.len()..];
-        for i in 2..=1000 {
-            let candidate = remote_child(parent, &format!("{stem} {i}{ext}"))?;
+        let word = (creating_archive || (self.from == self.to && dst == source.path))
+            .then(fm_transfer::local::duplicate_word);
+        let first = if word.is_some() { 1 } else { 2 };
+        for i in first..=10_000 {
+            let name = fm_transfer::local::numbered_name(stem, ext, word.as_deref(), i);
+            let candidate = remote_child(parent, &name)?;
             if timed(self.target.stat(&candidate)).await?.is_none() {
                 return Ok(Some(candidate));
             }
@@ -752,6 +757,15 @@ impl Route {
             if &item_now != item {
                 return Err(failure("Archive source changed"));
             }
+            if self.from == LOCAL_DEVICE_ID && self.to != LOCAL_DEVICE_ID {
+                let path = &task.source_paths[0];
+                let (archive, member) = model::parse_zip_virtual_path(path);
+                if archive != item.path || member.is_empty() || self.promised_name.is_none() {
+                    return Err(failure("Invalid archive export"));
+                }
+                local.source_paths.push(path.clone());
+                continue;
+            }
             let target = remote_child(
                 source_dir
                     .to_str()
@@ -786,7 +800,7 @@ impl Route {
         upload.source = download.target;
         let result = required(upload.source.as_ref(), generated).await?;
         let dest = upload
-            .destination(&result, &output, ConflictStrategy::Rename)
+            .destination(&result, &output, ConflictStrategy::Rename, name.is_some())
             .await?
             .ok_or_else(|| failure("Destination conflict"))?;
         self.target.check_write(&dest)?;
@@ -901,6 +915,7 @@ impl Route {
                                 dst.as_deref()
                                     .ok_or_else(|| failure("Destination missing"))?,
                                 strategy,
+                                false,
                             )
                             .await?;
                         if let Some(dest) = &dst {
