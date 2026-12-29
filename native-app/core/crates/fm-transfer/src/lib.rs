@@ -8,7 +8,7 @@ use fm_model::{
     FileTaskSnapshot, ProbeTaskStatus,
 };
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::Notify;
 
@@ -53,6 +53,7 @@ impl CancellationToken {
 
 #[derive(Debug, Clone)]
 struct TaskEntry {
+    order: u64,
     snapshot: Option<FileTaskSnapshot>,
     probe: Option<ProbeTaskStatus>,
     token: CancellationToken,
@@ -62,6 +63,7 @@ struct TaskEntry {
 /// Thread-safe registry backing `cancel_task` and the Phase 0 progress probe.
 #[derive(Debug, Default)]
 pub struct TaskRegistry {
+    next_order: AtomicU64,
     entries: Mutex<HashMap<String, TaskEntry>>,
     sessions: Mutex<HashMap<String, CancellationToken>>,
 }
@@ -117,6 +119,7 @@ impl TaskRegistry {
         self.entries.lock().unwrap().insert(
             task.id.clone(),
             TaskEntry {
+                order: self.next_order.fetch_add(1, Ordering::Relaxed),
                 snapshot: Some(task),
                 probe: None,
                 hidden: false,
@@ -133,15 +136,16 @@ impl TaskRegistry {
             .unwrap()
             .values()
             .filter(|entry| !entry.hidden && entry.probe.is_none())
-            .filter_map(|entry| entry.snapshot.clone())
+            .filter_map(|entry| Some((entry.order, entry.snapshot.clone()?)))
             .collect();
-        tasks.sort_by_key(|task| std::cmp::Reverse(task.created_at));
-        tasks
+        tasks.sort_unstable_by_key(|(order, _)| std::cmp::Reverse(*order));
+        tasks.into_iter().map(|(_, task)| task).collect()
     }
 
     pub fn register_probe(&self, task_id: &str, total_steps: u32) -> CancellationToken {
         let token = CancellationToken::new();
         let entry = TaskEntry {
+            order: 0,
             snapshot: None,
             probe: Some(ProbeTaskStatus {
                 task_id: task_id.to_string(),
@@ -216,6 +220,7 @@ impl TaskRegistry {
             return None;
         }
         entry.token.cancel();
+        entry.order = self.next_order.fetch_add(1, Ordering::Relaxed);
         let task = entry.snapshot.as_mut()?;
         task.status = FileOperationStatus::Cancelled;
         task.completed_at = Some(fm_model::unix_now());
@@ -234,16 +239,14 @@ impl TaskRegistry {
                 if id == latest || entry.probe.is_some() {
                     return None;
                 }
-                entry
-                    .snapshot
-                    .as_ref()?
-                    .completed_at
-                    .map(|date| (date, id.clone()))
+                let task = entry.snapshot.as_ref()?;
+                (!matches!(task.status, FileOperationStatus::Running | FileOperationStatus::Pending))
+                    .then(|| (!entry.hidden, entry.order, id.clone()))
             })
             .collect();
         finished.sort_unstable();
         let excess = finished.len().saturating_sub(99);
-        for (_, id) in finished.into_iter().take(excess) {
+        for (_, _, id) in finished.into_iter().take(excess) {
             entries.remove(&id);
         }
     }
@@ -252,14 +255,16 @@ impl TaskRegistry {
         let mut map = self.entries.lock().unwrap();
         let id = snapshot.id.clone();
         let entry = map.entry(id.clone()).or_insert_with(|| TaskEntry {
+            order: self.next_order.fetch_add(1, Ordering::Relaxed),
             snapshot: None,
             probe: None,
             hidden: false,
             token: CancellationToken::new(),
         });
-        let finished = snapshot.completed_at.is_some();
+        let finished = !matches!(snapshot.status, FileOperationStatus::Running | FileOperationStatus::Pending);
         entry.snapshot = Some(snapshot);
         if finished {
+            entry.order = self.next_order.fetch_add(1, Ordering::Relaxed);
             Self::trim(&mut map, &id);
         }
     }
@@ -345,6 +350,14 @@ impl TaskRegistry {
                 }
             })
             .count()
+    }
+
+    pub fn hide_finished(&self, id: &str) {
+        if let Some(entry) = self.entries.lock().unwrap().get_mut(id) {
+            if entry.snapshot.as_ref().is_some_and(|task| task.completed_at.is_some()) {
+                entry.hidden = true;
+            }
+        }
     }
 
     pub fn clear_finished(&self) {

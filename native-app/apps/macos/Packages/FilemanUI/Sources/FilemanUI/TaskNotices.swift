@@ -67,6 +67,10 @@ final class TaskNotices: ObservableObject {
         if items.isEmpty { host?.removeFromSuperview(); host = nil }
     }
 
+    func dismissTasks() {
+        for item in items where item.reveal != nil { remove(item.id) }
+    }
+
     func dismissAll() {
         for timer in timers.values { timer.cancel() }
         timers.removeAll()

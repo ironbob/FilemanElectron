@@ -5,6 +5,7 @@ import Foundation
 
 extension Notification.Name {
     static let filemanTaskFinished = Notification.Name("fileman.taskFinished")
+    static let filemanHistoryCleared = Notification.Name("fileman.historyCleared")
 }
 
 /// Main-actor projection of the Core throttled task event bus. Snapshots already
@@ -37,8 +38,10 @@ public final class TaskCenter: ObservableObject {
     }
 
     var canManage: Bool { !(core is DemoCoreClient) }
+    @Published private var retrying = Set<String>()
+
     func canRetry(_ task: FileTaskSnapshot) -> Bool {
-        (task.status == .failed || task.status == .cancelled || task.status == .completed) && (core as? LiveFilemanCore)?.canRetry(task.id) == true
+        !retrying.contains(task.id) && (task.status == .failed || task.status == .cancelled || task.status == .completed) && (core as? LiveFilemanCore)?.canRetry(task.id) == true
     }
 
     func retry(_ task: FileTaskSnapshot) {
@@ -62,8 +65,12 @@ public final class TaskCenter: ObservableObject {
             field.stringValue = ""
             if required && password == nil { NSSound.beep(); return }
         }
-        submit { [password] in
-            defer { NotificationCenter.default.post(name: .filemanMetadataChanged, object: nil) }
+        guard retrying.insert(task.id).inserted else { return }
+        submit { [weak self, password] in
+            defer {
+                self?.retrying.remove(task.id)
+                NotificationCenter.default.post(name: .filemanMetadataChanged, object: nil)
+            }
             do { _ = try await live.retry(task.id, password: password) }
             catch CoreError.cancelled { return }
             catch {
@@ -93,8 +100,10 @@ public final class TaskCenter: ObservableObject {
 
     func clearHistory() {
         managementError = nil
-        do { try core.clearHistory() }
-        catch { managementError = inspectionError(error) }
+        do {
+            try core.clearHistory()
+            NotificationCenter.default.post(name: .filemanHistoryCleared, object: self)
+        } catch { managementError = inspectionError(error) }
     }
 
     private let core: FilemanCoreClient
@@ -110,6 +119,10 @@ public final class TaskCenter: ObservableObject {
 
     public func start() {
         guard streamTask == nil else { return }
+        if let live = core as? LiveFilemanCore {
+            do { queuePaused = try live.isQueuePaused() }
+            catch { managementError = inspectionError(error) }
+        }
         streamTask = Task { [weak self, core] in
             let updates = core.taskUpdates()
             for await snapshot in updates {
@@ -147,9 +160,11 @@ public final class TaskCenter: ObservableObject {
     private var receivedSnapshot = false
     private func apply(_ snapshot: [FileTaskSnapshot]) {
         let previous = Dictionary(tasks.map { ($0.id, $0.status) }, uniquingKeysWith: { _, status in status })
-        let finished = receivedSnapshot ? snapshot.filter {
+        // History is newest first. Deliver coalesced terminal events oldest first
+        // so the newest failure and the newest undoable operation stay current.
+        let finished = receivedSnapshot ? snapshot.reversed().filter {
             ($0.status == .failed || $0.status == .completed) && previous[$0.id] != $0.status
-        }.sorted { ($0.completedAt ?? $0.createdAt) < ($1.completedAt ?? $1.createdAt) } : []
+        } : []
         receivedSnapshot = true
         tasks = snapshot
         let running = snapshot.filter { $0.status == .running }

@@ -99,6 +99,7 @@ impl Queue {
                 {
                     let mut failed = task;
                     failed.status = Status::Failed;
+                    failed.completed_at = Some(model::unix_now());
                     failed.error = Some(err.to_string());
                     publish(&state, &failed);
                 }
@@ -334,7 +335,29 @@ fn finish(state: &RuntimeState, mut task: FileTaskSnapshot, result: Result<(), m
         Ok(()) => Status::Completed,
         Err(model::CoreError::Cancelled) => Status::Cancelled,
         Err(error) => {
-            task.error = Some(error.to_string());
+            let detail = error.to_string();
+            // These workers stop at the first error. Preserve the exact source
+            // for the drawer even if a child file was being streamed.
+            if matches!(
+                task.op_type,
+                Op::Copy | Op::Move | Op::Rename | Op::BatchRename | Op::Delete
+                    | Op::Recycle | Op::Restore | Op::Mkdir | Op::Touch
+            ) {
+                let failed_source = task.progress.current_file_index.checked_sub(1)
+                    .and_then(|i| task.source_paths.get(i as usize));
+                if let Some(source) = failed_source.filter(|path| {
+                    !task.progress.item_results.iter().any(|item| &item.source_path == *path)
+                }) {
+                    task.progress.item_results.push(model::FileOperationItemResult {
+                        source_path: source.clone(),
+                        target_path: None,
+                        status: "failed".into(),
+                        error: Some(detail.clone()),
+                        bytes_processed: None,
+                    });
+                }
+            }
+            task.error = Some(detail);
             Status::Failed
         }
     };
@@ -971,6 +994,14 @@ async fn replay_task(task_id: String, password: Option<String>) -> Result<String
             .map(|&i| prepared.destinations[i].clone())
             .collect();
     }
+    let resubmit = |prepared, target| -> Result<String, ffi::CoreError> {
+        let next = submit(&state, task.op_type, target, strategy, prepared)?;
+        // Keep the old result available to waiters, but retire the history
+        // row only once the replacement was accepted by the queue.
+        state.registry.hide_finished(&task_id);
+        state.queue.retries.lock().unwrap().remove(&task_id);
+        Ok(next)
+    };
     let creation = repeat && matches!(task.op_type, Op::Mkdir | Op::Touch);
     if let Some(route) = route {
         let _guard = state.devices.edit.lock().await;
@@ -991,7 +1022,7 @@ async fn replay_task(task_id: String, password: Option<String>) -> Result<String
                 )
                 .await?,
         );
-        return submit(&state, task.op_type, task.target_path, strategy, prepared);
+        return resubmit(prepared, task.target_path);
     }
     if creation {
         prepared.paths[0] = available_creation_path(
@@ -1009,29 +1040,9 @@ async fn replay_task(task_id: String, password: Option<String>) -> Result<String
             metadata::blocking(move || worker.archives.prepare(&archive, Some(&key))).await?;
         }
     }
-    if repeat && task.op_type == Op::Archive {
-        let folder = std::path::Path::new(task.target_path.as_deref().ok_or_else(invalid)?);
-        if let Some(name) = prepared.archive_name.clone() {
-            let path = std::path::Path::new(&name);
-            let stem = path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .ok_or_else(invalid)?;
-            let ext = path
-                .extension()
-                .and_then(|s| s.to_str())
-                .ok_or_else(invalid)?;
-            if folder.join(&name).exists() {
-                prepared.archive_name = Some(
-                    (2..=1000)
-                        .map(|i| format!("{stem} {i}.{ext}"))
-                        .find(|n| !folder.join(n).exists())
-                        .ok_or_else(invalid)?,
-                );
-            }
-        }
-    }
-    submit(&state, task.op_type, task.target_path, strategy, prepared)
+    // The archive writer resolves name collisions when the job actually
+    // executes, including collisions introduced by other queued jobs.
+    resubmit(prepared, task.target_path)
 }
 
 #[uniffi::export]
@@ -1214,7 +1225,7 @@ pub fn clear_history() -> Result<(), ffi::CoreError> {
         .lock()
         .unwrap()
         .retain(|id, _| state.registry.visible(id));
-    state.queue.undo.lock().unwrap().clear();
+    // The visible task history and the file undo stack have separate lifetimes.
     Ok(())
 }
 

@@ -831,6 +831,8 @@ impl Route {
         for (index, path) in task.source_paths.clone().into_iter().enumerate() {
             check(token)?;
             let intent = task.op_type;
+            task.progress.current_file_index = index as u32 + 1;
+            task.progress.current_file = path.rsplit('/').next().unwrap_or_default().to_owned();
             let mut dst = task.target_path.clone();
             let mut status = "completed";
             let start = task.progress.bytes_transferred;
@@ -952,7 +954,6 @@ impl Route {
                     }
                 }
             }
-            task.progress.current_file_index += 1;
             task.progress
                 .item_results
                 .push(model::FileOperationItemResult {

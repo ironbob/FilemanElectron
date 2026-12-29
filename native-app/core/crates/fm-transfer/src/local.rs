@@ -414,7 +414,8 @@ pub fn run(
     {
         return Err(failure("Conflicting or invalid batch rename"));
     }
-    for src in &paths {
+    for (index, src) in paths.iter().enumerate() {
+        task.progress.current_file_index = index as u32 + 1;
         validate(src)?;
         check(token)?;
         if matches!(op, Op::Copy | Op::Move) {
@@ -428,14 +429,14 @@ pub fn run(
     let mut last = started;
     for (index, src) in paths.iter().enumerate() {
         check(token)?;
+        task.progress.current_file = src.file_name().unwrap().to_string_lossy().into_owned();
+        task.progress.current_file_index = index as u32 + 1;
         if !matches!(op, Op::Touch | Op::Mkdir) && identities.get(index) != Some(&identify(src)?) {
             return Err(failure(format!(
                 "Source changed while queued: {}",
                 src.display()
             )));
         }
-        task.progress.current_file = src.file_name().unwrap().to_string_lossy().into_owned();
-        task.progress.current_file_index = index as u32 + 1;
         let before = task.progress.bytes_transferred;
         let mut status = "completed";
         let destination = match op {

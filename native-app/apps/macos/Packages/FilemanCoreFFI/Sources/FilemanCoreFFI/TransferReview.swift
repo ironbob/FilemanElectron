@@ -29,7 +29,7 @@ public final class ReviewedTransfer: @unchecked Sendable {
         canReplace = review.canReplace()
     }
 
-    public func commit(_ strategy: ConflictStrategy) async throws -> FileResult {
+    public func commit(_ strategy: ConflictStrategy, returningPartialMoves: Bool = false) async throws -> FileResult {
         let choice: FilemanRust.ConflictStrategy = switch strategy {
         case .skip: .skip
         case .rename: .rename
@@ -37,7 +37,7 @@ public final class ReviewedTransfer: @unchecked Sendable {
         }
         do {
             let id = try await raw.commit(choice: choice)
-            return try await core.completedTask(id)
+            return try await core.completedTask(id, returningPartialMoves: returningPartialMoves)
         } catch { throw translated(error) }
     }
 }

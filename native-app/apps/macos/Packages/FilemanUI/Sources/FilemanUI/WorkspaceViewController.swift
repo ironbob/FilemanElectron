@@ -422,7 +422,8 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
                     return
                 }
                 state.skippedDirectories = skipped
-                if backgroundRefresh && !collection && state.didInitialLoad && state.entries == result.entries {
+                if backgroundRefresh && !collection && !state.hasPendingSelection && revealPath == nil &&
+                    state.didInitialLoad && state.entries == result.entries {
                     state.isLoading = false
                     self.refreshGit(state, invalidate: true)
                     return

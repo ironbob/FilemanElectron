@@ -9,10 +9,12 @@ final class TaskDrawerState: ObservableObject {
     @Published var expanded = Set<String>()
     @Published var focusRequest = UUID()
     var close: (() -> Void)?
+    var onInteraction: (() -> Void)?
 
     func focus() { focusRequest = UUID() }
 
     func toggle(_ id: String) {
+        onInteraction?()
         selected = id
         if !expanded.insert(id).inserted { expanded.remove(id) }
     }
@@ -60,6 +62,7 @@ struct InspectorView: View {
         .tint(Color(nsColor: appearance.theme.accent))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(L10n.t("tasks.drawer.title"))
+        .simultaneousGesture(TapGesture().onEnded { drawer.onInteraction?() })
         .alert(L10n.t("tasks.drawer.cancelAllTitle"), isPresented: Binding(
             get: { !cancelling.isEmpty }, set: { if !$0 { cancelling = [] } }
         ), presenting: cancelling) { ids in
@@ -97,6 +100,7 @@ struct InspectorView: View {
                     .help(L10n.t("tasks.drawer.closeTip"))
             }.buttonStyle(.borderless)
             Picker("", selection: Binding(get: { drawer.history }, set: { history in
+                drawer.onInteraction?()
                 drawer.history = history
                 drawer.selected = nil
                 focused = true
@@ -164,6 +168,7 @@ struct InspectorView: View {
 
     private func move(_ delta: Int, in tasks: [FileTaskSnapshot]) -> KeyPress.Result {
         guard !tasks.isEmpty else { return .handled }
+        drawer.onInteraction?()
         let current = tasks.firstIndex { $0.id == drawer.selected }
         let next = current.map { min(tasks.count - 1, max(0, $0 + delta)) } ?? 0
         drawer.selected = tasks[next].id
@@ -184,7 +189,7 @@ struct InspectorView: View {
                         if active {
                             ActiveTaskRow(task: task, history: taskCenter.speedHistory[task.id] ?? [],
                                 pendingPosition: taskCenter.pendingTasks.firstIndex(where: { $0.id == task.id })
-                                    .map { taskCenter.pendingTasks.count - $0 } ?? 1)
+                                    .map { $0 + 1 } ?? 1)
                         } else {
                             CompletedTaskRow(task: task)
                         }

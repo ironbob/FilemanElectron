@@ -55,7 +55,7 @@ struct TaskResults: View {
                 Text(L10n.t("tasks.detail.duration") + "  " + L10n.t("native.task.seconds", ["count": String(seconds)]))
             }
         }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-        if let error = task.error, !error.isEmpty {
+        if let error = task.error, !error.isEmpty, !failures.contains(where: { $0.error == error }) {
             Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled)
         }
         ForEach(Array(failures.prefix(allErrors ? failures.count : 3).enumerated()), id: \.offset) { _, item in

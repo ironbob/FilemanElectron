@@ -46,9 +46,14 @@ private final class CoreEvents: FilemanRust.CoreEventListener, Sendable {
         let changes = tasks.map(FileTaskSnapshot.init)
         state.withLock { state in
             for task in changes {
-                if let index = state.tasks.firstIndex(where: { $0.id == task.id }) {
-                    state.tasks[index] = task
+                // Keep active jobs in queue order, but history in completion order.
+                // The timestamps have second precision, so ties must retain event order.
+                let index = state.tasks.firstIndex { $0.id == task.id }
+                if task.status == .running || task.status == .pending {
+                    if let index { state.tasks[index] = task }
+                    else { state.tasks.append(task) }
                 } else {
+                    if let index { state.tasks.remove(at: index) }
                     state.tasks.insert(task, at: 0)
                 }
             }
@@ -64,9 +69,11 @@ private final class CoreEvents: FilemanRust.CoreEventListener, Sendable {
         }
     }
 
-    func clearHistory() {
+    func clearHistory(id: String? = nil) {
         state.withLock { state in
-            state.tasks.removeAll { $0.status != .pending && $0.status != .running }
+            state.tasks.removeAll {
+                (id == nil || $0.id == id) && $0.status != .pending && $0.status != .running
+            }
             for stream in state.subscribers.values { stream.yield(state.tasks) }
         }
     }
@@ -517,23 +524,40 @@ public final class LiveFilemanCore: FilemanCoreClient {
     }
 
     public func perform(_ request: FileRequest) async throws -> FileResult {
+        try await perform(request, returningPartialMoves: false)
+    }
+
+    public func perform(_ request: FileRequest, returningPartialMoves: Bool) async throws -> FileResult {
+        let id = try await enqueue(request)
+        return try await completedTask(id, returningPartialMoves: returningPartialMoves)
+    }
+
+    // The create sheet should stay open for validation or enqueue errors.
+    // Waiting for the worker here would trap a paused queue behind the sheet.
+    public func enqueueCreation(_ request: FileRequest) async throws -> @Sendable () async throws -> FileResult {
+        guard request.operation == .mkdir || request.operation == .touch else {
+            throw CoreError.protocolError("Expected a create request")
+        }
+        let id = try await enqueue(request)
+        return { [self] in try await completedTask(id) }
+    }
+
+    private func enqueue(_ request: FileRequest) async throws -> String {
         let conflict: FilemanRust.ConflictStrategy = switch request.conflict {
         case .skip: .skip
         case .overwrite: .overwrite
         case .rename: .rename
         }
         do {
-            let id = try await FilemanRust.enqueueTask(params: .init(
+            return try await FilemanRust.enqueueTask(params: .init(
                 video: request.video.map { .init(quality: $0.quality.rawValue,
                                                  resolution: $0.resolution.rawValue, suffix: $0.suffix) },
                 opType: request.operation.rust, sourceDeviceId: request.deviceID, targetDeviceId: request.targetDeviceID,
                 sourcePaths: request.paths, destination: request.destination, name: request.name, conflict: conflict,
                 renameNames: request.renameNames), archivePassword: request.archivePassword)
-            return try await completedTask(id)
         } catch { throw translated(error) }
     }
 
-    /// Finder supplies the final URL. Never substitute the source name or return a preview cache.
     public func copyArchiveMember(_ path: String, targetDeviceID: String, directory: String) async throws -> [String] {
         do {
             let id = try await FilemanRust.copyArchiveMember(path: path, targetDeviceId: targetDeviceID,
@@ -542,6 +566,7 @@ public final class LiveFilemanCore: FilemanCoreClient {
         } catch { throw translated(error) }
     }
 
+    /// Finder supplies the final URL. Never substitute the source name or return a preview cache.
     public func exportForFilePromise(deviceID: String, path: String, to destination: URL) async throws {
         guard destination.isFileURL, destination.host == nil || destination.host == "" || destination.host == "localhost"
         else { throw CoreError.protocolError("Expected a local file URL") }
@@ -593,10 +618,14 @@ public final class LiveFilemanCore: FilemanCoreClient {
 
     public func retry(_ id: String, password: String? = nil) async throws -> FileResult {
         do {
+            let replacement: String
             if let password {
-                return try await completedTask(FilemanRust.retryArchiveWithPassword(taskId: id, password: password))
+                replacement = try await FilemanRust.retryArchiveWithPassword(taskId: id, password: password)
+            } else {
+                replacement = try await FilemanRust.retryTask(taskId: id)
             }
-            return try await completedTask(FilemanRust.retryTask(taskId: id))
+            events.clearHistory(id: id)
+            return try await completedTask(replacement)
         }
         catch { throw translated(error) }
     }
@@ -634,12 +663,18 @@ public final class LiveFilemanCore: FilemanCoreClient {
         } catch { throw translated(error) }
     }
 
-    func completedTask(_ id: String) async throws -> FileResult {
+    func completedTask(_ id: String, returningPartialMoves: Bool = false) async throws -> FileResult {
         do {
             let result = try await withTaskCancellationHandler {
                 try await FilemanRust.waitTask(taskId: id)
             } onCancel: {
                 self.cancelTask(id)
+            }
+            // A clipboard move can commit some items before cancellation or an error.
+            // Return the committed source paths for clipboard cleanup, but no selection.
+            if returningPartialMoves, result.opType == .move, result.status != .completed,
+               result.progress.itemResults.contains(where: { $0.status == "completed" }) {
+                return FileResult(task: .init(result), destinations: [])
             }
             if result.status == .cancelled { throw CoreError.cancelled }
             if result.status == .failed, result.opType == .appInstall {
@@ -656,6 +691,7 @@ public final class LiveFilemanCore: FilemanCoreClient {
     public func taskUpdates() -> AsyncStream<[FileTaskSnapshot]> { events.updates() }
     public func cancelTask(_ id: String) { _ = FilemanRust.cancelTask(taskId: id) }
     public func setPaused(_ paused: Bool) throws { try FilemanRust.pauseQueue(paused: paused) }
+    public func isQueuePaused() throws -> Bool { try FilemanRust.isQueuePaused() }
     public func clearHistory() throws {
         try FilemanRust.clearHistory()
         events.clearHistory()

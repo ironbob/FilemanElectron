@@ -59,6 +59,7 @@ final class PaneState {
     private(set) var primaryRow: Int?
     private(set) var firstSelectedRow: Int?
     private var pendingSelection: [String]?
+    var hasPendingSelection: Bool { pendingSelection != nil }
     var scrollOrigin: NSPoint?
     var rangeAnchor: Int?
     var revealRow: Int?
@@ -126,13 +127,17 @@ final class PaneState {
             select(rows: [])
             return
         }
-        let reveal = pendingSelection != nil
+        var reveal = pendingSelection != nil
         let anchorPath = rangeAnchor.flatMap { entries.indices.contains($0) ? entries.path(at: $0) : nil }
         let firstPath = firstSelectedRow.map { entries.path(at: $0) }
-        let paths = pendingSelection ?? selectedPaths
-        let primaryPath = pendingSelection?.first ?? primaryRow.map { entries.path(at: $0) }
+        var indexes = rows.indexes(matching: Set(pendingSelection ?? selectedPaths))
+        if reveal && indexes.isEmpty {
+            // Newly arrived items may be hidden by the current search or dotfile filter.
+            reveal = false
+            indexes = rows.indexes(matching: Set(selectedPaths))
+        }
+        let primaryPath = reveal ? pendingSelection?.first : primaryRow.map { entries.path(at: $0) }
         entries = rows
-        let indexes = rows.indexes(matching: Set(paths))
         let primary = primaryPath.flatMap { path in indexes.first { rows.path(at: $0) == path } }
         firstSelectedRow = firstPath.flatMap { path in indexes.first { rows.path(at: $0) == path } }
         select(rows: indexes, primary: primary)

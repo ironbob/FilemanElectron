@@ -416,17 +416,22 @@ extension WorkspaceViewController {
                     request.paths.allSatisfy { ($0 as NSString).deletingLastPathComponent == request.destination }
                 if transfer && !duplicate && request.conflict == .rename &&
                     request.deviceID == "local" && request.targetDeviceID == "local" {
-                    result = try await core.perform(.init(request.operation, paths: request.paths,
-                                                          destination: request.destination, conflict: .skip))
+                    let local = FileRequest(request.operation, paths: request.paths, destination: request.destination,
+                                            conflict: .skip)
+                    if moveRevision != nil, let live = core as? LiveFilemanCore {
+                        result = try await live.perform(local, returningPartialMoves: true)
+                    } else {
+                        result = try await core.perform(local)
+                    }
                 } else if transfer, !duplicate, request.conflict == .rename, let live = core as? LiveFilemanCore,
                           request.deviceID != "local" || request.targetDeviceID != "local" {
                     let review = try await live.reviewTransfer(request)
                     let strategy = try await self.chooseConflictStrategy(review, targetID: request.targetDeviceID)
-                    result = try await review.commit(strategy)
+                    result = try await review.commit(strategy, returningPartialMoves: moveRevision != nil)
                 } else {
                     result = try await core.perform(request)
                 }
-                if let moveRevision, result.task.status == .completed {
+                if let moveRevision, request.operation == .move {
                     let moved = Set(result.task.progress.items.filter { $0.status == "completed" }.map(\.sourcePath))
                     let remaining = result.destinations.count == request.paths.count
                         ? [] : request.paths.filter { !moved.contains($0) }
@@ -437,9 +442,11 @@ extension WorkspaceViewController {
                 if [.move, .rename, .batchRename, .restore, .delete, .recycle].contains(request.operation) {
                     NotificationCenter.default.post(name: .filemanMetadataChanged, object: nil)
                 }
-                if let state, state.currentLocation == location, !result.destinations.isEmpty {
-                    state.selectAfterRefresh(result.destinations)
-                }
+                guard result.task.status == .completed, let state, state.currentLocation == location else { return }
+                let arrived = transfer ? result.destinations.filter {
+                    ($0 as NSString).deletingLastPathComponent == state.path && state.deviceId == request.targetDeviceID
+                } : result.destinations
+                if !arrived.isEmpty { state.selectAfterRefresh(arrived) }
             } catch CoreError.cancelled {
                 return
             } catch { self?.showFailure(error) }

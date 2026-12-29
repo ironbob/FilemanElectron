@@ -38,6 +38,8 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
 
     private var quickJumpController: QuickJumpController?
     private var openedFailure = false
+    private var automaticQueue: AnyCancellable?
+    private var automaticClose: Task<Void, Never>?
     private var closedDrawer = false
     private var unreadFailures = 0
     private var lastFailureID: String?
@@ -68,6 +70,7 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
     public var onClosed: (() -> Void)?
     public func windowWillClose(_ notification: Notification) {
         readyWorkItem?.cancel()
+        stopAutomaticClose()
         notices.dismissAll()
         workspaceViewController.windowWillClose()
         for info in Array(workspaceViewController.infoWindows.values) { info.close() }
@@ -158,6 +161,9 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
             self?.handleContentReady()
         }
         inspectorViewController.drawer.close = { [weak self] in self?.closeDrawer() }
+        inspectorViewController.drawer.onInteraction = { [weak self] in self?.stopAutomaticClose() }
+        NotificationCenter.default.addObserver(self, selector: #selector(historyCleared(_:)),
+                                               name: .filemanHistoryCleared, object: nil)
         splitViewController.onInspectorVisibilityChange = { [weak self] visible in
             guard let self else { return }
             if visible {
@@ -689,20 +695,70 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
     }
 
     private func showDrawer(taskID: String? = nil, focus: Bool = true) {
+        stopAutomaticClose()
         let drawer = inspectorViewController.drawer
-        if let taskID {
+        if let taskID, taskCenter.completedTasks.contains(where: { $0.id == taskID }) {
             drawer.history = true
             drawer.expanded.insert(taskID)
             drawer.selected = taskID
-        } else if taskCenter.hasActiveTasks { drawer.history = false }
+        } else {
+            let history = !taskCenter.hasActiveTasks && !taskCenter.completedTasks.isEmpty
+            if drawer.history != history { drawer.selected = nil }
+            drawer.history = history
+        }
         splitViewController.setInspectorCollapsed(false, animated: true)
         if focus { drawer.focus() }
     }
 
     private func closeDrawer() {
+        stopAutomaticClose()
         closedDrawer = true
         splitViewController.setInspectorCollapsed(true, animated: true)
         workspaceViewController.focusActivePaneNow()
+    }
+
+    private func stopAutomaticClose() {
+        automaticQueue = nil
+        automaticClose?.cancel()
+        automaticClose = nil
+    }
+
+    private func followQueueAfterFailure() {
+        // A failure itself stays visible. Only a subsequent success that drains
+        // this same queue may close a drawer opened by the app.
+        let outstanding = Set(taskCenter.activeTasks.map(\.id))
+        guard !outstanding.isEmpty else { return }
+        let existing = Set(taskCenter.tasks.map(\.id))
+        automaticQueue = taskCenter.$tasks.dropFirst().sink { [weak self] tasks in
+            guard let self else { return }
+            if tasks.contains(where: { !existing.contains($0.id) }) {
+                self.stopAutomaticClose()
+                return
+            }
+            guard !tasks.contains(where: { $0.status == .pending || $0.status == .running }) else { return }
+            guard let last = tasks.first(where: { outstanding.contains($0.id) }), last.status == .completed else {
+                self.stopAutomaticClose()
+                return
+            }
+            guard self.automaticClose == nil else { return }
+            self.automaticClose = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(3))
+                guard !Task.isCancelled, let self else { return }
+                self.stopAutomaticClose()
+                if !self.taskCenter.hasActiveTasks && !self.isInspectorCollapsed {
+                    self.splitViewController.setInspectorCollapsed(true, animated: true)
+                }
+            }
+        }
+    }
+
+    @objc private func historyCleared(_ notification: Notification) {
+        guard let center = notification.object as? TaskCenter, center === taskCenter else { return }
+        stopAutomaticClose()
+        unreadFailures = 0
+        lastFailureID = nil
+        capsuleView?.setFailures(0)
+        notices.dismissTasks()
     }
 
     @objc private func taskFinished(_ notification: Notification) {
@@ -714,6 +770,7 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
             if !openedFailure && !closedDrawer {
                 openedFailure = true
                 showDrawer(taskID: task.id, focus: false)
+                followQueueAfterFailure()
             } else {
                 unreadFailures += 1
                 capsuleView?.setFailures(unreadFailures)

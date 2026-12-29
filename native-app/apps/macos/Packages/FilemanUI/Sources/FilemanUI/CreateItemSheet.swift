@@ -20,6 +20,7 @@ private struct CreateNameField: NSViewRepresentable {
     @Binding var name: String
     let folder: Bool
     let submit: () -> Void
+    let cancel: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeNSView(context: Context) -> NSTextField {
@@ -40,6 +41,14 @@ private struct CreateNameField: NSViewRepresentable {
 
     func updateNSView(_ input: NSTextField, context: Context) {
         context.coordinator.owner = self
+        let restoreFocus = !input.isEnabled && context.environment.isEnabled
+        input.isEnabled = context.environment.isEnabled
+        if restoreFocus {
+            DispatchQueue.main.async { [weak input] in
+                guard let input, input.isEnabled, let window = input.window, window.sheetParent != nil else { return }
+                window.makeFirstResponder(input)
+            }
+        }
         if input.stringValue != name && input.currentEditor() == nil { input.stringValue = name }
     }
 
@@ -50,7 +59,12 @@ private struct CreateNameField: NSViewRepresentable {
             if let input = obj.object as? NSTextField { owner.name = input.stringValue }
         }
         func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
-            guard command == #selector(NSResponder.insertNewline(_:)), !textView.hasMarkedText() else { return false }
+            guard !textView.hasMarkedText() else { return false }
+            if command == #selector(NSResponder.cancelOperation(_:)) {
+                owner.cancel()
+                return true
+            }
+            guard command == #selector(NSResponder.insertNewline(_:)) else { return false }
             owner.name = textView.string
             owner.submit()
             return true
@@ -84,7 +98,7 @@ private struct CreateItemSheet: View {
                     Text(Format.bytes(UInt64(payload.data.count))).font(.caption).foregroundStyle(.secondary)
                 }
             }
-            CreateNameField(name: $name, folder: folder, submit: submit)
+            CreateNameField(name: $name, folder: folder, submit: submit, cancel: { if !busy { close() } })
                 .frame(height: 24).onChange(of: name) { _, _ in issue = nil }
             if let issue { Text(issue).foregroundStyle(.red).lineLimit(4).textSelection(.enabled) }
             HStack {
@@ -100,7 +114,8 @@ private struct CreateItemSheet: View {
     private func submit() {
         guard !busy else { return }
         let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty, value != ".", value != "..", !value.contains("/"), !value.contains("\0") else {
+        guard !value.isEmpty, value != ".", value != "..", !value.contains("/"),
+              !value.contains("::"), !value.contains("\0") else {
             issue = L10n.t("filePane.createDialog.invalidName")
             return
         }
@@ -147,8 +162,24 @@ extension WorkspaceViewController {
                         self.onMessage?(L10n.t("tasks.toast.clipboardFileCreated", ["name": value]))
                     } catch { return inspectionError(error) }
                 } else {
-                    self.submit(.init(folder ? .mkdir : .touch, deviceID: location.deviceId,
-                                      destination: location.path, name: value), selectIn: state)
+                    let request = FileRequest(folder ? .mkdir : .touch, deviceID: location.deviceId,
+                                              destination: location.path, name: value)
+                    guard let live = self.core as? LiveFilemanCore else {
+                        return L10n.t("filePane.createDialog.createFailed")
+                    }
+                    do {
+                        let completion = try await live.enqueueCreation(request)
+                        self.taskCenter.submit { [weak self] in
+                            defer { self?.refreshVisible() }
+                            do {
+                                let result = try await completion()
+                                if state.currentLocation == location, !result.destinations.isEmpty {
+                                    state.selectAfterRefresh(result.destinations)
+                                }
+                            } catch CoreError.cancelled { return }
+                            catch { self?.showFailure(error) }
+                        }
+                    } catch { return inspectionError(error) }
                 }
                 return nil
             }, close: { [weak sheet, weak self] in
