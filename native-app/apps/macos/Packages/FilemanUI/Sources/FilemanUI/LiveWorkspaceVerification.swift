@@ -186,8 +186,11 @@ public enum LiveWorkspaceVerification {
         controller.fileCommand(FileCommand.duplicate.item())
         try await eventually("grid duplicate") { tab.right.entries.count == 2 && !tab.right.isLoading }
         try verifySelection(state: tab.right)
-        workspace.setSearchQuery(" 2.txt")
-        try await eventually("filter") { tab.right.entries.count == 1 && tab.right.entries.first?.name == "验证文档 2.txt" }
+        let duplicateSuffix = L10n.t("tasks.duplicateWord") + ".txt"
+        workspace.setSearchQuery(duplicateSuffix)
+        try await eventually("filter") {
+            tab.right.entries.count == 1 && tab.right.entries.first?.name == "验证文档 \(duplicateSuffix)"
+        }
         workspace.setSearchQuery("")
         try await eventually("clear filter") { tab.right.entries.count == 2 && !tab.right.isLoading }
         try await Task.sleep(for: .milliseconds(500))
@@ -753,6 +756,8 @@ public enum LiveWorkspaceVerification {
         guard !model.running else { throw Failure("Cancel content search") }
         model.query.exclude = "*.ts"
         model.start()
+        try await eventually("Excluded search") { !model.running }
+        guard model.report != nil, model.count == 0 else { throw Failure("Search exclusion") }
         model.query.exclude = "*.log"
         guard let rerun = controller.makeQuickJumpCommands().first(where: { $0.id == "search.rerun" }) else {
             throw Failure("Search command registration")
@@ -772,7 +777,7 @@ public enum LiveWorkspaceVerification {
         }
         guard let table = find(workspace.view, NSTableView.self, "searchResults") else { throw Failure("Search table") }
         table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
-        guard table.sendAction(table.action, to: table.target) else { throw Failure("Search table action") }
+        try await eventually("Search selection") { model.selected == hit }
         // Full documents use Monaco. The bounded context uses the native text view.
         let deadline = ContinuousClock.now + .seconds(8)
         while true {
@@ -786,6 +791,12 @@ public enum LiveWorkspaceVerification {
             guard ContinuousClock.now < deadline else { throw Failure("Text preview") }
             try await Task.sleep(for: .milliseconds(50))
         }
+        // Activating the row opens a separate tab after the inline preview.
+        guard table.sendAction(table.action, to: table.target),
+              workspace.activeTab.tool !== model,
+              workspace.activeTab.tool?.root.path == hit.path else { throw Failure("Search table action") }
+        workspace.closeActiveTab()
+        guard workspace.activeTab.tool === model else { throw Failure("Return to search") }
         try Data("changed".utf8).write(to: file)
         model.show(hit)
         try await eventually("Changed result") { model.previewError != nil }
@@ -1022,7 +1033,7 @@ public enum LiveWorkspaceVerification {
         }
         workspace.run(.copy)
         guard clipboard.fileURLs().map(\.path) == [original.path], workspace.canPerform(.paste),
-              workspace.canPerform(.moveHere) else { throw Failure("File URL clipboard") }
+              !workspace.canPerform(.moveHere) else { throw Failure("File URL clipboard") }
         let drop = FileDrop(board: board, mask: [.copy, .move], internalMove: false)
         let internalDrop = FileDrop(board: board, mask: [.copy, .move], internalMove: true)
         let local = "local"
@@ -1091,14 +1102,22 @@ public enum LiveWorkspaceVerification {
         guard try Data(contentsOf: source) == expected,
               try Data(contentsOf: original.deletingLastPathComponent().appending(path: source.lastPathComponent)) == expected
         else { throw Failure("Clipboard copy") }
-        clipboard.copyFileURLs([second])
+        // A local move skips existing names and moves only non-conflicting files.
+        let unique = target.appending(path: "unique.txt")
+        let moved = original.deletingLastPathComponent().appending(path: unique.lastPathComponent)
+        let conflict = original.deletingLastPathComponent().appending(path: second.lastPathComponent)
+        let updated = Data("keep source".utf8)
+        try updated.write(to: second)
+        try expected.write(to: unique)
+        clipboard.copyFileURLs([second, unique])
+        guard workspace.canPerform(.moveHere) else { throw Failure("Move to another folder unavailable") }
         workspace.run(.moveHere)
-        let moved = original.deletingLastPathComponent().appending(path: "move 2.txt")
         try await eventually("move here") {
             !workspace.taskCenter.hasUnfinishedFileOperations && !state.isLoading &&
-            !fm.fileExists(atPath: second.path) && fm.fileExists(atPath: moved.path)
+                !fm.fileExists(atPath: unique.path) && fm.fileExists(atPath: moved.path)
         }
-        guard try Data(contentsOf: moved) == expected else { throw Failure("Clipboard move") }
+        guard try Data(contentsOf: moved) == expected, try Data(contentsOf: second) == updated,
+              try Data(contentsOf: conflict) == expected else { throw Failure("Clipboard move") }
         print("FILEMAN_CLIPBOARD_PASS private-board copy paste move sidebar ancestor")
     }
 

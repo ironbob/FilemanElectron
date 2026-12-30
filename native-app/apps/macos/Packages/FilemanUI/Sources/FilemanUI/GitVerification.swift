@@ -46,9 +46,9 @@ extension LiveWorkspaceVerification {
         try key(#selector(NSResponder.insertNewline(_:)))
         try await eventually("Grid command") { state.viewMode == .grid }
         panel.refreshResults(query: "list")
+        guard panel.selectedID == "command.list" else { throw Failure("List command") }
         panel.refreshResults(query: repo.path)
-        guard panel.selectedID == nil else { throw Failure("Stale command") }
-        try await eventually("Typed path") { panel.selectedID == "place.path." + repo.path }
+        guard panel.selectedID == "place.direct" else { throw Failure("Typed path did not replace command") }
         try key(#selector(NSResponder.insertNewline(_:)))
         try await eventually("Git branch and untracked") {
             workspace.view.layoutSubtreeIfNeeded()

@@ -69,6 +69,11 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
     }
     private(set) var state: PaneState
 
+    // Keep the source directory alive for the lifetime of a folder drag. No
+    // promise is materialized when the tab bar is the drop destination.
+    private(set) var draggedFolder: (entry: FileEntry, source: PaneState, device: String)?
+    private(set) var draggedTransfer: PaneTransfer?
+
     var isActivePane = false {
         didSet {
             if oldValue != isActivePane { updateFocusAppearance() }
@@ -1629,11 +1634,6 @@ extension FilePaneViewController: NSTextFieldDelegate {
         field.removeFromSuperview()
         if save { commit?(name) }
     }
-
-    // Keep the source directory alive for the lifetime of a folder drag. No
-    // promise is materialized when the tab bar is the drop destination.
-    private(set) var draggedFolder: (entry: FileEntry, source: PaneState, device: String)?
-    private(set) var draggedTransfer: PaneTransfer?
 
     private func updateDrag(_ indexes: IndexSet) {
         let rows = indexes.intersection(IndexSet(integersIn: state.entries.indices))
