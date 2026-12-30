@@ -6,6 +6,50 @@ import QuartzCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+// Keep a solid enough backing for readable controls even over bright moving frames.
+// In system mode the native glass and its inherited appearance take over.
+@MainActor
+final class PlayerGlass: NSGlassEffectView {
+    private let systemRadius: CGFloat
+    private let panel = NSView()
+
+    init(radius: CGFloat) {
+        systemRadius = radius
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        style = .regular
+        panel.wantsLayer = true
+        panel.autoresizingMask = [.width, .height]
+        contentView = panel
+        applyTheme()
+        NotificationCenter.default.addObserver(self, selector: #selector(applyTheme),
+                                               name: .filemanAppearanceDidChange, object: nil)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func host(_ child: NSView) {
+        panel.frame = child.frame
+        child.autoresizingMask = [.width, .height]
+        panel.addSubview(child)
+    }
+
+    @objc private func applyTheme() {
+        let theme = FilemanTheme.current
+        appearance = theme.mode.nsAppearance
+        cornerRadius = theme.themed ? min(systemRadius, theme.radius * 2) : systemRadius
+        panel.layer?.cornerRadius = cornerRadius
+        panel.layer?.cornerCurve = .continuous
+        panel.layer?.backgroundColor = theme.themed ? theme.chrome.withAlphaComponent(0.96).cgColor : nil
+        panel.layer?.borderWidth = theme.themed ? 1 : 0
+        panel.layer?.borderColor = theme.end.withAlphaComponent(theme.illustrated ? 0.65 : 0.3).cgColor
+    }
+}
+
+extension FilemanTheme {
+    var videoMatte: NSColor { themed ? chrome : .black }
+}
+
 // MARK: - CAMetalLayer host
 
 final class MPVKitMetalLayer: CAMetalLayer {
@@ -34,7 +78,7 @@ final class MPVCanvasView: NSView {
     override func makeBackingLayer() -> CALayer {
         let layer = MPVKitMetalLayer()
         layer.framebufferOnly = true
-        layer.backgroundColor = NSColor.black.cgColor
+        layer.backgroundColor = FilemanTheme.current.videoMatte.cgColor
         return layer
     }
 
@@ -163,13 +207,14 @@ final class MediaPlayerViewController: NSViewController, OverlayLifecycle {
     private let model = PlayerControlModel()
     private var engine: MPVEngine?
 
-    private let controlsGlass = NSGlassEffectView()
-    private let closeGlass = NSGlassEffectView()
-    private let loadingGlass = NSGlassEffectView()
+    private let controlsGlass = PlayerGlass(radius: 28)
+    private let closeButton = NSButton()
+    private let closeGlass = PlayerGlass(radius: 16)
+    private let loadingGlass = PlayerGlass(radius: 14)
     private let loadingContent = NSView()
     private let loadingSpinner = NSProgressIndicator()
     private let loadingLabel = NSTextField(labelWithString: "")
-    private let toastGlass = NSGlassEffectView()
+    private let toastGlass = PlayerGlass(radius: 11)
     private let toastLabel = NSTextField(labelWithString: "")
 
     private var hideWorkItem: DispatchWorkItem?
@@ -180,6 +225,7 @@ final class MediaPlayerViewController: NSViewController, OverlayLifecycle {
     private var didStartedOnWindow = false
     private var didShutdown = false
     private var readyFired = false
+    private(set) var hasVideoOutput = false
     private var pipController: PictureInPictureController?
 
     init(handle: PreviewFileHandle, title: String, options: MediaPlaybackOptions) {
@@ -205,6 +251,9 @@ final class MediaPlayerViewController: NSViewController, OverlayLifecycle {
         setupCloseButton()
         setupLoadingCard()
         setupToast()
+        applyTheme()
+        NotificationCenter.default.addObserver(self, selector: #selector(applyTheme),
+                                               name: .filemanAppearanceDidChange, object: nil)
         configureCallbacks()
         setControlsAlpha(options.showControls || options.startPaused ? 1 : 0)
 
@@ -242,18 +291,21 @@ final class MediaPlayerViewController: NSViewController, OverlayLifecycle {
 
     // MARK: - Overlay setup
 
+    @objc private func applyTheme() {
+        let theme = FilemanTheme.current
+        closeButton.contentTintColor = theme.ink
+        loadingLabel.textColor = theme.ink
+        toastLabel.textColor = theme.ink
+        canvasView.metalLayer?.backgroundColor = theme.videoMatte.cgColor
+        engine?.setBackgroundColor(theme.videoMatte)
+    }
+
     private func setupControls() {
-        controlsGlass.translatesAutoresizingMaskIntoConstraints = false
-        controlsGlass.style = .regular
-        controlsGlass.cornerRadius = 28
-        controlsGlass.tintColor = nil
-        controlsGlass.appearance = NSAppearance(named: .darkAqua)
         surfaceView.addSubview(controlsGlass)
 
         let hosting = NSHostingView(rootView: PlayerControlsView(model: model))
         hosting.frame = NSRect(x: 0, y: 0, width: 660, height: 82)
-        hosting.autoresizingMask = [.width, .height]
-        controlsGlass.contentView = hosting
+        controlsGlass.host(hosting)
 
         NSLayoutConstraint.activate([
             controlsGlass.centerXAnchor.constraint(equalTo: surfaceView.centerXAnchor),
@@ -264,23 +316,19 @@ final class MediaPlayerViewController: NSViewController, OverlayLifecycle {
     }
 
     private func setupCloseButton() {
-        closeGlass.translatesAutoresizingMaskIntoConstraints = false
-        closeGlass.style = .regular
-        closeGlass.cornerRadius = 16
-        closeGlass.tintColor = nil
-        closeGlass.appearance = NSAppearance(named: .darkAqua)
         surfaceView.addSubview(closeGlass)
 
-        let button = NSButton(title: "", target: self, action: #selector(closePressed))
+        let button = closeButton
+        button.title = ""
+        button.target = self
+        button.action = #selector(closePressed)
         button.isBordered = false
         button.image = Symbol.image("xmark", pointSize: 12, weight: .semibold)
         button.imagePosition = .imageOnly
-        button.contentTintColor = .labelColor
         button.toolTip = L10n.t("native.media.close")
         button.setAccessibilityLabel(L10n.t("native.media.close"))
         button.frame = NSRect(x: 0, y: 0, width: 32, height: 32)
-        button.autoresizingMask = [.width, .height]
-        closeGlass.contentView = button
+        closeGlass.host(button)
 
         NSLayoutConstraint.activate([
             closeGlass.leadingAnchor.constraint(equalTo: surfaceView.leadingAnchor, constant: 14),
@@ -291,16 +339,10 @@ final class MediaPlayerViewController: NSViewController, OverlayLifecycle {
     }
 
     private func setupLoadingCard() {
-        loadingGlass.translatesAutoresizingMaskIntoConstraints = false
-        loadingGlass.style = .regular
-        loadingGlass.cornerRadius = 14
-        loadingGlass.tintColor = nil
-        loadingGlass.appearance = NSAppearance(named: .darkAqua)
         surfaceView.addSubview(loadingGlass)
 
         loadingContent.frame = NSRect(x: 0, y: 0, width: 196, height: 44)
-        loadingContent.autoresizingMask = [.width, .height]
-        loadingGlass.contentView = loadingContent
+        loadingGlass.host(loadingContent)
 
         loadingSpinner.translatesAutoresizingMaskIntoConstraints = false
         loadingSpinner.style = .spinning
@@ -310,7 +352,6 @@ final class MediaPlayerViewController: NSViewController, OverlayLifecycle {
         loadingLabel.translatesAutoresizingMaskIntoConstraints = false
         loadingLabel.stringValue = L10n.t("preview.video.loading")
         loadingLabel.font = .systemFont(ofSize: 12, weight: .medium)
-        loadingLabel.textColor = .labelColor
 
         let stack = NSStackView(views: [loadingSpinner, loadingLabel])
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -330,25 +371,18 @@ final class MediaPlayerViewController: NSViewController, OverlayLifecycle {
     }
 
     private func setupToast() {
-        toastGlass.translatesAutoresizingMaskIntoConstraints = false
-        toastGlass.style = .regular
-        toastGlass.cornerRadius = 11
-        toastGlass.tintColor = nil
-        toastGlass.appearance = NSAppearance(named: .darkAqua)
         toastGlass.isHidden = true
         surfaceView.addSubview(toastGlass)
 
         let content = NSView(frame: NSRect(x: 0, y: 0, width: 168, height: 28))
-        content.autoresizingMask = [.width, .height]
         toastLabel.translatesAutoresizingMaskIntoConstraints = false
         toastLabel.font = .systemFont(ofSize: 11.5, weight: .medium)
-        toastLabel.textColor = .labelColor
         content.addSubview(toastLabel)
         NSLayoutConstraint.activate([
             toastLabel.centerXAnchor.constraint(equalTo: content.centerXAnchor),
             toastLabel.centerYAnchor.constraint(equalTo: content.centerYAnchor)
         ])
-        toastGlass.contentView = content
+        toastGlass.host(content)
         NSLayoutConstraint.activate([
             toastGlass.centerXAnchor.constraint(equalTo: surfaceView.centerXAnchor),
             toastGlass.bottomAnchor.constraint(equalTo: controlsGlass.topAnchor, constant: -10),
@@ -453,6 +487,7 @@ final class MediaPlayerViewController: NSViewController, OverlayLifecycle {
                 onSnapshot: snapshotHandler
             )
             self.engine = engine
+            engine.setBackgroundColor(FilemanTheme.current.videoMatte)
             engine.setVolume(model.volume)
             engine.setMuted(options.muted)
             if options.startPaused {
@@ -494,6 +529,7 @@ final class MediaPlayerViewController: NSViewController, OverlayLifecycle {
 
     private func apply(_ snapshot: MPVSnapshot) {
         guard !didShutdown else { return }
+        hasVideoOutput = snapshot.voConfigured && snapshot.videoWidth > 0 && snapshot.videoHeight > 0
         model.isPaused = snapshot.isPaused
         model.isBuffering = snapshot.isBuffering
         if snapshot.duration > 0 {

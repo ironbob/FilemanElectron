@@ -28,17 +28,35 @@ final class SidePreview: NSView {
         label.lineBreakMode = .byTruncatingMiddle
         label.font = .preferredFont(forTextStyle: .headline)
         details.alignment = .center
-        details.textColor = .secondaryLabelColor
         details.isSelectable = true
         mediaInfo.font = .preferredFont(forTextStyle: .caption1)
         mediaInfo.isSelectable = true
-        mediaInfo.textColor = .secondaryLabelColor
         mediaInfo.alignment = .center
         mediaInfo.maximumNumberOfLines = 3
         addSubview(mediaInfo)
         button.isBordered = false
         grip.resize = { [weak self] width in self?.resize?(width) }
         for view in [grip, label, button, details] as [NSView] { addSubview(view) }
+        applyTheme()
+        NotificationCenter.default.addObserver(self, selector: #selector(applyTheme),
+                                               name: .filemanAppearanceDidChange, object: nil)
+    }
+
+    @objc private func applyTheme() {
+        let theme = FilemanTheme.current
+        label.textColor = theme.ink
+        details.textColor = theme.secondary
+        mediaInfo.textColor = theme.secondary
+        button.contentTintColor = theme.secondary
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        let theme = FilemanTheme.current
+        guard theme.themed else { return }
+        theme.chrome.setFill()
+        dirtyRect.fill()
     }
 
     required init?(coder: NSCoder) { nil }

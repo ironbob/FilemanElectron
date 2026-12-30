@@ -12,7 +12,7 @@ final class PictureInPictureController: NSWindowController, NSWindowDelegate {
 
     private var canvasView: MPVCanvasView!
     private var engine: MPVEngine?
-    private let controlsGlass = NSGlassEffectView()
+    private let controlsGlass = PlayerGlass(radius: 14)
     private let playButton = NSButton(title: "", target: nil, action: nil)
     private let timeLabel = NSTextField(labelWithString: "00:00 / 00:00")
 
@@ -28,6 +28,9 @@ final class PictureInPictureController: NSWindowController, NSWindowDelegate {
         self.onClose = onClose
         super.init(window: nil)
         buildWindow()
+        applyTheme()
+        NotificationCenter.default.addObserver(self, selector: #selector(applyTheme),
+                                               name: .filemanAppearanceDidChange, object: nil)
     }
 
     required init?(coder: NSCoder) {
@@ -54,43 +57,33 @@ final class PictureInPictureController: NSWindowController, NSWindowDelegate {
         panel.aspectRatio = NSSize(width: 16, height: 9)
         panel.delegate = self
         panel.isMovableByWindowBackground = true
-        panel.backgroundColor = .black
         panel.standardWindowButton(.miniaturizeButton)?.isHidden = true
         panel.standardWindowButton(.zoomButton)?.isHidden = true
         self.window = panel
 
         let root = NSView(frame: NSRect(origin: .zero, size: size))
         root.wantsLayer = true
-        root.layer?.backgroundColor = NSColor.black.cgColor
         panel.contentView = root
 
         canvasView = MPVCanvasView(frame: root.bounds)
         canvasView.autoresizingMask = [.width, .height]
         root.addSubview(canvasView)
 
-        controlsGlass.translatesAutoresizingMaskIntoConstraints = false
-        controlsGlass.style = .regular
-        controlsGlass.cornerRadius = 14
-        controlsGlass.tintColor = nil
-        controlsGlass.appearance = NSAppearance(named: .darkAqua)
         root.addSubview(controlsGlass)
 
         let content = NSView(frame: NSRect(x: 0, y: 0, width: 140, height: 28))
-        content.autoresizingMask = [.width, .height]
-        controlsGlass.contentView = content
+        controlsGlass.host(content)
 
         playButton.translatesAutoresizingMaskIntoConstraints = false
         playButton.isBordered = false
         playButton.image = Symbol.image("pause.fill", pointSize: 11, weight: .semibold)
         playButton.imagePosition = .imageOnly
-        playButton.contentTintColor = .labelColor
         playButton.target = self
         playButton.action = #selector(togglePlay)
         playButton.setAccessibilityLabel(L10n.t("preview.video.pauseTip"))
 
         timeLabel.translatesAutoresizingMaskIntoConstraints = false
         timeLabel.font = .monospacedDigitSystemFont(ofSize: 10.5, weight: .medium)
-        timeLabel.textColor = .labelColor
         timeLabel.alignment = .center
         timeLabel.stringValue = "00:00 / 00:00"
 
@@ -112,6 +105,15 @@ final class PictureInPictureController: NSWindowController, NSWindowDelegate {
             controlsGlass.widthAnchor.constraint(equalToConstant: 140),
             controlsGlass.heightAnchor.constraint(equalToConstant: 28)
         ])
+    }
+
+    @objc private func applyTheme() {
+        let theme = FilemanTheme.current
+        window?.backgroundColor = theme.videoMatte
+        canvasView.metalLayer?.backgroundColor = theme.videoMatte.cgColor
+        engine?.setBackgroundColor(theme.videoMatte)
+        playButton.contentTintColor = theme.accent
+        timeLabel.textColor = theme.ink
     }
 
     func show() {
@@ -143,6 +145,7 @@ final class PictureInPictureController: NSWindowController, NSWindowDelegate {
         do {
             let engine = try MPVEngine(layer: metalLayer, startPaused: false, onSnapshot: handler)
             self.engine = engine
+            engine.setBackgroundColor(FilemanTheme.current.videoMatte)
             engine.setMuted(muted)
             engine.load(url: handle.localPath, startTime: startTime, paused: false)
         } catch {

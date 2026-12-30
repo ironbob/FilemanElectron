@@ -45,7 +45,7 @@ struct PlayerControlsView: View {
             HStack(spacing: 9) {
                 Text(Format.clock(dragTime ?? model.currentTime))
                     .font(.system(size: 11, weight: .medium).monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color(nsColor: appearance.theme.secondary))
                     .frame(width: 40, alignment: .trailing)
 
                 ScrubberBar(
@@ -61,7 +61,7 @@ struct PlayerControlsView: View {
 
                 Text(Format.clock(model.duration))
                     .font(.system(size: 11, weight: .medium).monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color(nsColor: appearance.theme.secondary))
                     .frame(width: 40, alignment: .leading)
             }
 
@@ -71,9 +71,13 @@ struct PlayerControlsView: View {
                 } label: {
                     Image(systemName: model.isPaused ? "play.fill" : "pause.fill")
                         .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(Color(nsColor: .alternateSelectedControlTextColor))
+                        .foregroundStyle(Color(nsColor: appearance.theme.themed ? .white : .alternateSelectedControlTextColor))
                         .frame(width: 30, height: 30)
-                        .background(Circle().fill(Color(nsColor: appearance.theme.accent)))
+                        .background {
+                            let theme = appearance.theme
+                            RoundedRectangle(cornerRadius: theme.themed ? theme.radius : 15, style: .continuous)
+                                .fill(Color(nsColor: theme.selection))
+                        }
                 }
                 .buttonStyle(.plain)
                 .help(L10n.t(model.isPaused ? "preview.video.playTip" : "preview.video.pauseTip"))
@@ -91,7 +95,7 @@ struct PlayerControlsView: View {
                 } label: {
                     Image(systemName: model.isMuted || model.volume < 0.5 ? "speaker.slash.fill" : "speaker.wave.2.fill")
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(Color(nsColor: appearance.theme.ink))
                         .frame(width: 22, height: 24)
                         .contentShape(Rectangle())
                 }
@@ -126,7 +130,7 @@ struct PlayerControlsView: View {
                 } label: {
                     Text(speedLabel(model.speed))
                         .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(Color(nsColor: appearance.theme.ink))
                         .frame(minWidth: 38, minHeight: 24)
                         .contentShape(Rectangle())
                 }
@@ -243,7 +247,7 @@ struct PlayerControlsView: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(active ? Color(nsColor: appearance.theme.accent) : Color.primary)
+                .foregroundStyle(active ? Color(nsColor: appearance.theme.accent) : Color(nsColor: appearance.theme.ink))
                 .frame(width: 24, height: 24)
                 .contentShape(Rectangle())
         }
@@ -255,7 +259,7 @@ struct PlayerControlsView: View {
     private func menuIcon(_ symbol: String, active: Bool) -> some View {
         Image(systemName: symbol)
             .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(active ? Color(nsColor: appearance.theme.accent) : Color.primary)
+            .foregroundStyle(active ? Color(nsColor: appearance.theme.accent) : Color(nsColor: appearance.theme.ink))
             .frame(width: 24, height: 24)
             .contentShape(Rectangle())
     }
@@ -276,10 +280,12 @@ private struct ScrubberBar: View {
             let knobX = min(max(width * fraction, 5), width - 5)
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(Color.primary.opacity(0.22))
+                    .fill(Color(nsColor: appearance.theme.ink).opacity(0.18))
                     .frame(height: 4)
                 Capsule()
-                    .fill(Color(nsColor: appearance.theme.accent))
+                    .fill(LinearGradient(colors: [Color(nsColor: appearance.theme.accent),
+                                                  Color(nsColor: appearance.theme.end)],
+                                         startPoint: .leading, endPoint: .trailing))
                     .frame(width: max(4, width * fraction), height: 4)
                 Circle()
                     .fill(Color(nsColor: appearance.theme.accent))
@@ -290,10 +296,11 @@ private struct ScrubberBar: View {
                 if isDragging {
                     Text(Format.clock(current))
                         .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(Color(nsColor: appearance.theme.ink))
                         .padding(.horizontal, 6)
                         .padding(.vertical, 3)
-                        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .background(Color(nsColor: appearance.theme.surface),
+                                    in: RoundedRectangle(cornerRadius: appearance.theme.radius, style: .continuous))
                         .position(x: min(max(knobX, 30), width - 30), y: -12)
                         .zIndex(2)
                 }

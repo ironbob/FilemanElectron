@@ -46,6 +46,7 @@ struct MPVSnapshot: Sendable {
 
 enum MPVEngineError: Error, Sendable {
     case createFailed
+    case scriptOptionFailed(String, Int32)
     case initializeFailed(Int32)
 }
 
@@ -54,6 +55,7 @@ enum MPVEngineError: Error, Sendable {
 /// are delivered as immutable values and never block the main thread.
 final class MPVEngine: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.fileman.mpv.engine", qos: .userInitiated)
+    private let layer: CAMetalLayer
     private var mpv: OpaquePointer?
     private var timer: DispatchSourceTimer?
     private let onSnapshot: @Sendable (MPVSnapshot) -> Void
@@ -66,13 +68,25 @@ final class MPVEngine: @unchecked Sendable {
         onSnapshot: @escaping @Sendable (MPVSnapshot) -> Void
     ) throws {
         self.onSnapshot = onSnapshot
+        self.layer = layer
 
         guard let handle = mpv_create() else {
             throw MPVEngineError.createFailed
         }
+        // load-scripts only controls external scripts. MPVKit also starts built-in
+        // LuaJIT scripts during initialization, which can terminate a hardened app.
+        // Fileman supplies its own controls and does not need any of these scripts.
+        for name in ["load-scripts", "osc", "ytdl", "load-stats-overlay", "load-console",
+                     "load-auto-profiles", "load-select", "load-positioning", "load-commands", "load-context-menu"] {
+            let result = mpv_set_option_string(handle, name, "no")
+            guard result >= 0 else {
+                mpv_destroy(handle)
+                throw MPVEngineError.scriptOptionFailed(name, result)
+            }
+        }
         self.mpv = handle
 
-        var layerRef = Int64(Int(bitPattern: Unmanaged.passUnretained(layer).toOpaque()))
+        var layerRef = Int64(Int(bitPattern: Unmanaged.passUnretained(self.layer).toOpaque()))
         let widResult = mpv_set_option(handle, "wid", MPV_FORMAT_INT64, &layerRef)
         Self.logOptionError("wid", widResult, debug: debugLogs)
 
@@ -80,9 +94,6 @@ final class MPVEngine: @unchecked Sendable {
             ("terminal", "no"),
             ("input-default-bindings", "no"),
             ("input-vo-keyboard", "no"),
-            ("osc", "no"),
-            ("ytdl", "no"),
-            ("load-scripts", "no"),
             ("vo", "gpu-next"),
             ("gpu-api", "vulkan"),
             ("gpu-context", "moltenvk"),
@@ -122,6 +133,19 @@ final class MPVEngine: @unchecked Sendable {
     }
 
     // MARK: - Commands
+
+    // mpv paints the unused part of the drawable itself, over the layer background.
+    @MainActor
+    func setBackgroundColor(_ color: NSColor) {
+        guard let rgb = color.usingColorSpace(.sRGB) else { return }
+        let value = String(format: "#%02X%02X%02X", Int((rgb.redComponent * 255).rounded()),
+                           Int((rgb.greenComponent * 255).rounded()), Int((rgb.blueComponent * 255).rounded()))
+        queue.async { [weak self] in
+            guard let self, let mpv = self.mpv else { return }
+            let result = mpv_set_property_string(mpv, "background-color", value)
+            Self.logOptionError("background-color", result, debug: self.debugLogs)
+        }
+    }
 
     func load(url: URL, startTime: Double?, paused: Bool) {
         queue.async { [weak self] in
@@ -238,8 +262,9 @@ final class MPVEngine: @unchecked Sendable {
     }
 
     func shutdown() {
-        queue.async { [weak self] in
-            guard let self else { return }
+        // The controller releases its engine immediately. Keep the engine and
+        // the unretained wid layer alive until mpv has stopped rendering.
+        queue.async {
             self.timer?.cancel()
             self.timer = nil
             if let handle = self.mpv {
