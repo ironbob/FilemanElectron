@@ -19,7 +19,7 @@ python3 scripts/setup-ios.py
 export FILEMAN_TEST_IOS_LIB="$ROOT/apps/macos/DerivedData/ios-deps/staged/libimobiledevice-1.0.6.dylib"
 export FILEMAN_TEST_7ZZ="$ROOT/apps/macos/DerivedData/sevenzip-deps/7zz"
 scripts/build-xcframework.sh "$mode"
-source_icon=../build/app-icon.png
+source_icon=apps/macos/Artwork/Fileman.png
 icon=apps/macos/Resources/Fileman.icns
 if [[ ! -f "$icon" || "$source_icon" -nt "$icon" ]]; then
   mkdir -p apps/macos/DerivedData
