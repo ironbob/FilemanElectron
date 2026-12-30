@@ -229,14 +229,14 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
     private func applyTheme() {
         let theme = FilemanTheme.current
         for scroll in [listScrollView, gridScrollView, columns.parent.scroll, columns.child.scroll] {
-            scroll.drawsBackground = !theme.themed
-            scroll.contentView.drawsBackground = !theme.themed
+            scroll.drawsBackground = false
+            scroll.contentView.drawsBackground = false
         }
         for table in [tableView, columns.parent.table, columns.child.table] {
             table.usesAlternatingRowBackgroundColors = false
-            table.backgroundColor = theme.themed ? .clear : .textBackgroundColor
+            table.backgroundColor = .clear
         }
-        gridView.backgroundColors = theme.themed ? [.clear] : [.textBackgroundColor]
+        gridView.backgroundColors = [.clear]
         branchLabel.textColor = theme.accent
         activeIndicator.needsDisplay = true
         statusBar.needsDisplay = true

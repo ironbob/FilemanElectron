@@ -343,7 +343,7 @@ final class TabChipView: NSView, NSMenuItemValidation, NSTextFieldDelegate {
 }
 
 @MainActor
-final class TabStripView: NSVisualEffectView, NSDraggingSource {
+final class TabStripView: NSView, NSDraggingSource {
     private static let dragType = NSPasteboard.PasteboardType("com.fileman.workspace-tab")
     weak var workspace: WorkspaceViewController?
     private var draggedID: UUID?
@@ -377,9 +377,8 @@ final class TabStripView: NSVisualEffectView, NSDraggingSource {
         translatesAutoresizingMaskIntoConstraints = false
         NotificationCenter.default.addObserver(self, selector: #selector(updateStripTheme),
                                                name: .filemanAppearanceDidChange, object: nil)
-        material = .headerView
-        blendingMode = .withinWindow
-        state = .followsWindowActiveState
+        // Let the shared window material continue behind the tabs.
+        wantsLayer = true
 
         scroll.drawsBackground = false
         scroll.borderType = .noBorder
@@ -478,15 +477,6 @@ final class TabStripView: NSVisualEffectView, NSDraggingSource {
         }
         separator.layer?.backgroundColor = NSColor.separatorColor.cgColor
         needsDisplay = true
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-        let theme = FilemanTheme.current
-        if theme.themed {
-            theme.chrome.setFill()
-            dirtyRect.fill()
-        }
     }
 
     override func layout() {

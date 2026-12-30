@@ -731,8 +731,8 @@ final class PaneIndicatorView: NSView {
 final class PaneStatusBarView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        FilemanTheme.current.chrome.setFill()
-        bounds.fill()
+        FilemanTheme.current.chrome.withAlphaComponent(0.60).setFill()
+        bounds.fill(using: .sourceOver)
         NSColor.separatorColor.setFill()
         NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill()
     }

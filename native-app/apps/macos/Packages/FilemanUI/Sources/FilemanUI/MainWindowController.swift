@@ -227,7 +227,7 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
         guard let window else { return }
         let theme = FilemanTheme.current
         window.backgroundColor = theme.chrome
-        window.titlebarAppearsTransparent = theme.themed
+        window.titlebarAppearsTransparent = true
         sidebarViewController.applyTheme()
         // Template symbols keep normal, disabled and pressed states native across palettes.
         updateToolbarDensity()

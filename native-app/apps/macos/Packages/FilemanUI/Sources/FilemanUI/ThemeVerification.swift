@@ -58,6 +58,20 @@ extension LiveWorkspaceVerification {
                   let container = sidebar.superview,
                   illustrated ? sidebar.frame.height < container.bounds.height : sidebar.frame.height == container.bounds.height
             else { throw Failure("Sidebar artwork space for \(mode.rawValue)") }
+            guard let side = container as? ThemeSurface, let center = workspace.view as? ThemeSurface,
+                  let list = table(in: left.view), let collection = grid(in: right.view),
+                  list.backgroundColor.alphaComponent == 0,
+                  collection.backgroundColors.allSatisfy({ $0.alphaComponent == 0 }),
+                  window.alphaValue == 1, window.titlebarAppearsTransparent else {
+                throw Failure("Opaque browser layers or faded content for \(mode.rawValue)")
+            }
+            for surface in [side, center] {
+                guard let blur = surface.subviews.first as? NSVisualEffectView,
+                      blur.frame == surface.bounds, blur.blendingMode == .behindWindow,
+                      blur.isHidden == ThemeSurface.needsSolidBackground else {
+                    throw Failure("Window material for \(mode.rawValue)")
+                }
+            }
             guard assets.sample(mode) != nil, appearance.current == original, appearance.theme.mode == mode,
                   tab.left.selectedPaths == selection, tab.right.viewMode == .grid,
                   tab.id == workspace.activeTab.id, workspace.tabs.count == 2,
