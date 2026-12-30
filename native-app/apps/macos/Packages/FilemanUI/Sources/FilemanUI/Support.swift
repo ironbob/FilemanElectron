@@ -8,7 +8,6 @@ import SwiftUI
 public extension Notification.Name {
     static let filemanLanguageDidChange = Notification.Name("fileman.languageDidChange")
     static let filemanAppearanceDidChange = Notification.Name("fileman.appearanceDidChange")
-    static let filemanShowTabBarDidChange = Notification.Name("fileman.showTabBarDidChange")
     static let filemanHiddenChanged = Notification.Name("fileman.showHidden")
     static let filemanHistoryChanged = Notification.Name("fileman.searchHistory")
     static let filemanPermissionsChanged = Notification.Name("fileman.showPermissions")
@@ -418,7 +417,8 @@ public enum UITuning {
     public static let sidebarMaxWidth: CGFloat = 304
     public static let sidebarPreferredWidth: CGFloat = 234
     public static let inspectorWidth: CGFloat = 290
-    public static let tabStripHeight: CGFloat = 28
+    public static let tabStripHeight: CGFloat = 36
+    static let tabHeight: CGFloat = 32
     public static let paneRowHeight: CGFloat = 28
     public static let statusBarHeight: CGFloat = 30
 }
@@ -427,7 +427,6 @@ public enum SettingsKeys {
     public static let restoreTabs = "fileman.restoreTabs"
     public static let savedWindow = "fileman.lastWindow.v1"
     public static let autoRefresh = "fileman.autoRefresh"
-    public static let alwaysShowTabBar = "fileman.alwaysShowTabBar"
 }
 
 // MARK: - Launch configuration (POC / QA harness only)

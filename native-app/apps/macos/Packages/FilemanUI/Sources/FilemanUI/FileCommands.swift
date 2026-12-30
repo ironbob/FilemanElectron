@@ -666,7 +666,7 @@ extension WorkspaceViewController {
         }
         let entries = activeState.entries
         let viewer = NativeQuickLook(entries: entries, index: index)
-        viewer.quick = true
+        viewer.quickCore = core
         viewer.onFullPreview = { [weak self, weak state = activeState] entry in
             guard let self, let state, self.activeState === state,
                   let row = state.entries.indexes(matching: [entry.path]).first else { return }
@@ -786,7 +786,8 @@ private final class NativeQuickLook: NSViewController, OverlayLifecycle {
     private let entries: DirectoryRows
     private var index: Int
     private var previewView: QLPreviewView!
-    var quick = false
+    var quickCore: FilemanCoreClient?
+    private var quick: Bool { quickCore != nil }
     var isPreviewTab = false
     var initialHit: ContentHit?
     private var didStart = false
@@ -1061,9 +1062,20 @@ private final class NativeQuickLook: NSViewController, OverlayLifecycle {
     }
 
     private func showFallback(_ entry: FileEntry, error: String? = nil) {
-        let pane = NSHostingView(rootView: QuickLookFallback(entry: entry, error: error,
+        var folder: QuickLookFolderSize?
+        if entry.kind == .dir, let quickCore, error == nil {
+            let size = QuickLookFolderSize()
+            folder = size
+            let root = ToolFile(deviceID: previewDevice, path: entry.path)
+            fetching = Task { [inArchive] in
+                await size.measure(root, core: quickCore, inArchive: inArchive)
+            }
+        }
+        let pane = NSHostingView(rootView: QuickLookFallback(entry: entry, error: error, folder: folder,
             local: previewDevice == "local" && !inArchive, system: { [weak self] in
                 guard let self else { return }
+                self.fetching?.cancel()
+                self.fetching = nil
                 self.fallback?.removeFromSuperview()
                 self.fallback = nil
                 self.previewView.isHidden = false

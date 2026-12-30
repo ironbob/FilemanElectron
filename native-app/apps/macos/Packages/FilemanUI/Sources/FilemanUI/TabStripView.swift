@@ -59,7 +59,7 @@ final class TabChipView: NSView, NSMenuItemValidation, NSTextFieldDelegate {
         addSubview(closeButton)
 
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: 22),
+            heightAnchor.constraint(equalToConstant: UITuning.tabHeight),
             widthAnchor.constraint(greaterThanOrEqualToConstant: 92),
             widthAnchor.constraint(lessThanOrEqualToConstant: 210),
 
@@ -139,7 +139,7 @@ final class TabChipView: NSView, NSMenuItemValidation, NSTextFieldDelegate {
     }
 
     @objc private func refreshAppearance() {
-        titleField.font = .systemFont(ofSize: 12, weight: isActive ? .semibold : .regular)
+        titleField.font = .systemFont(ofSize: 13, weight: isActive ? .semibold : .regular)
         let theme = FilemanTheme.current
         titleField.textColor = isActive ? (theme.themed ? .white : .labelColor) : theme.secondary
         closeButton.contentTintColor = isActive && theme.themed ? .white : theme.secondary
@@ -314,7 +314,6 @@ final class TabChipView: NSView, NSMenuItemValidation, NSTextFieldDelegate {
 
 @MainActor
 final class TabStripView: NSVisualEffectView, NSDraggingSource {
-    static let visibilityChanged = Notification.Name("FilemanTabDragVisibility")
     private static let dragType = NSPasteboard.PasteboardType("com.fileman.workspace-tab")
     weak var workspace: WorkspaceViewController?
     private var draggedID: UUID?
@@ -326,6 +325,7 @@ final class TabStripView: NSVisualEffectView, NSDraggingSource {
     var onCloseOthers: ((UUID) -> Void)?
     var onCloseRight: ((UUID) -> Void)?
 
+    override var mouseDownCanMoveWindow: Bool { true }
     private let scroll = NSScrollView()
     private let stack = NSStackView()
     private let previous = NSButton()
@@ -379,9 +379,9 @@ final class TabStripView: NSVisualEffectView, NSDraggingSource {
             addSubview(button)
         }
 
-        addButton.translatesAutoresizingMaskIntoConstraints = false
+        addButton.identifier = .init("newPathTab")
         addButton.isBordered = false
-        addButton.image = Symbol.image("plus", pointSize: 11, weight: .medium)
+        addButton.image = Symbol.image("plus", pointSize: 16, weight: .medium)
         addButton.imagePosition = .imageOnly
         addButton.contentTintColor = .secondaryLabelColor
         addButton.target = self
@@ -402,7 +402,7 @@ final class TabStripView: NSVisualEffectView, NSDraggingSource {
             button.setAccessibilityLabel(L10n.t(key))
             addSubview(button)
             button.widthAnchor.constraint(equalToConstant: 24).isActive = true
-            button.heightAnchor.constraint(equalToConstant: 22).isActive = true
+            button.heightAnchor.constraint(equalToConstant: UITuning.tabHeight).isActive = true
             button.centerYAnchor.constraint(equalTo: centerYAnchor).isActive = true
         }
 
@@ -415,12 +415,8 @@ final class TabStripView: NSVisualEffectView, NSDraggingSource {
         registerForDraggedTypes([Self.dragType] + FileDrop.types)
 
         NSLayoutConstraint.activate([
-            addButton.trailingAnchor.constraint(equalTo: history.leadingAnchor, constant: -4),
             history.trailingAnchor.constraint(equalTo: overview.leadingAnchor, constant: -4),
             overview.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            addButton.centerYAnchor.constraint(equalTo: centerYAnchor),
-            addButton.widthAnchor.constraint(equalToConstant: 22),
-            addButton.heightAnchor.constraint(equalToConstant: 22),
 
             separator.leadingAnchor.constraint(equalTo: leadingAnchor),
             separator.trailingAnchor.constraint(equalTo: trailingAnchor),
@@ -464,7 +460,7 @@ final class TabStripView: NSVisualEffectView, NSDraggingSource {
 
     override func layout() {
         super.layout()
-        let available = addButton.frame.minX - 14
+        let available = history.frame.minX - UITuning.tabHeight - 18
         guard available > 0, !chips.isEmpty else { return }
         let spacing = stack.spacing
         let count = CGFloat(chips.count)
@@ -477,13 +473,15 @@ final class TabStripView: NSVisualEffectView, NSDraggingSource {
         let viewport = visible * stride - spacing
         let resized = stride != tabStride || scroll.frame.width != viewport
         tabStride = stride
-        let y = bounds.midY - 11
+        let height = UITuning.tabHeight
+        let y = bounds.midY - height / 2
         previous.isHidden = !overflow
         nextPage.isHidden = !overflow
-        previous.frame = NSRect(x: 10, y: y, width: buttonWidth, height: 22)
-        nextPage.frame = NSRect(x: addButton.frame.minX - 4 - buttonWidth, y: y, width: buttonWidth, height: 22)
-        scroll.frame = NSRect(x: previous.frame.maxX, y: y, width: viewport, height: 22)
-        let size = NSSize(width: count * stride - spacing, height: 22)
+        previous.frame = NSRect(x: 10, y: y, width: buttonWidth, height: height)
+        scroll.frame = NSRect(x: previous.frame.maxX, y: y, width: viewport, height: height)
+        nextPage.frame = NSRect(x: scroll.frame.maxX, y: y, width: buttonWidth, height: height)
+        addButton.frame = NSRect(x: nextPage.frame.maxX + 4, y: y, width: height, height: height)
+        let size = NSSize(width: count * stride - spacing, height: height)
         if stack.frame.size != size { stack.setFrameSize(size) }
         stack.layoutSubtreeIfNeeded()
         if resized || pendingReveal {
@@ -608,7 +606,6 @@ final class TabStripView: NSVisualEffectView, NSDraggingSource {
         let item = NSDraggingItem(pasteboardWriter: payload)
         item.setDraggingFrame(convert(chip.bounds, from: chip), contents: image)
         draggedID = chip.tabID
-        NotificationCenter.default.post(name: Self.visibilityChanged, object: self)
         beginDraggingSession(with: [item], event: event, source: self)
     }
 
@@ -620,7 +617,6 @@ final class TabStripView: NSVisualEffectView, NSDraggingSource {
         let id = draggedID
         draggedID = nil
         marker.isHidden = true
-        NotificationCenter.default.post(name: Self.visibilityChanged, object: nil)
         // An Escape cancellation also reports no operation. Only detach on an actual release.
         if operation.isEmpty, let id, NSApp.currentEvent?.type == .leftMouseUp,
            !NSApp.orderedWindows.contains(where: { $0.isVisible && $0.frame.contains(point) }) {

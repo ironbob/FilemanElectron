@@ -117,8 +117,8 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
             defer: false
         )
         window.title = "Fileman"
-        window.titleVisibility = .visible
-        window.toolbarStyle = .unified
+        window.titleVisibility = .hidden
+        window.toolbarStyle = .expanded
         window.tabbingMode = .disallowed
         window.minSize = UITuning.windowMinSize
         window.isReleasedWhenClosed = false
@@ -179,6 +179,7 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
         sidebarViewController.configure(sections: bootstrap.sections, selectedID: initialSidebarID)
 
         setupToolbar(on: window)
+        installTabs(in: window)
         applyWindowTheme()
         NotificationCenter.default.addObserver(self, selector: #selector(applyWindowTheme),
                                                name: .filemanAppearanceDidChange, object: nil)
@@ -188,6 +189,28 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
         let showTasks = launchConfig.inspectorOpen ?? (launchConfig.useMock || taskCenter.hasActiveTasks || taskCenter.queuePaused)
         splitViewController.setInspectorCollapsed(!showTasks, animated: false)
         updateCapsuleTooltip(inspectorVisible: showTasks)
+    }
+
+    private func installTabs(in window: NSWindow) {
+        let strip = workspaceViewController.tabStrip
+        // A top accessory spans both rows in expanded mode and intercepts
+        // toolbar clicks. Constrain only the title row beside the traffic lights.
+        guard let zoom = window.standardWindowButton(.zoomButton), let titlebar = zoom.superview else {
+            let accessory = NSTitlebarAccessoryViewController()
+            accessory.layoutAttribute = .bottom
+            accessory.automaticallyAdjustsSize = false
+            strip.frame.size.height = UITuning.tabStripHeight
+            accessory.view = strip
+            window.addTitlebarAccessoryViewController(accessory)
+            return
+        }
+        titlebar.addSubview(strip)
+        NSLayoutConstraint.activate([
+            strip.leadingAnchor.constraint(equalTo: zoom.trailingAnchor, constant: 8),
+            strip.trailingAnchor.constraint(equalTo: titlebar.trailingAnchor, constant: -6),
+            strip.topAnchor.constraint(equalTo: titlebar.topAnchor),
+            strip.heightAnchor.constraint(equalToConstant: UITuning.tabStripHeight)
+        ])
     }
 
     @objc private func applyWindowTheme() {

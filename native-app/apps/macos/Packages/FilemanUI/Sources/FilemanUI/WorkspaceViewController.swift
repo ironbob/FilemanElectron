@@ -51,8 +51,6 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
 
     let tabStrip = TabStripView()
     var createTabWindow: ((WorkspaceBootstrap) -> MainWindowController?)?
-    private var showingDropTarget = false
-    private var tabStripHeightConstraint: NSLayoutConstraint?
     private let contentContainer = NSView()
     private var dualPaneVC: DualPaneViewController!
     private var overlayVC: NSViewController?
@@ -252,8 +250,6 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
         )
 
         tabStrip.workspace = self
-        NotificationCenter.default.addObserver(self, selector: #selector(tabDragVisibility(_:)),
-                                               name: TabStripView.visibilityChanged, object: nil)
         tabStrip.translatesAutoresizingMaskIntoConstraints = false
         tabStrip.onSelect = { [weak self] id in
             guard let self, let index = self.tabs.firstIndex(where: { $0.id == id }) else { return }
@@ -263,24 +259,15 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
         tabStrip.onAdd = { [weak self] in self?.newTab() }
         tabStrip.onCloseOthers = { [weak self] id in self?.closeOtherTabs(keeping: id) }
         tabStrip.onCloseRight = { [weak self] id in self?.closeTabsRight(of: id) }
-        root.addSubview(tabStrip)
-        let tabTop = tabStrip.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor)
-        root.inset = tabTop
-        let height = tabStrip.heightAnchor.constraint(equalToConstant: 0)
-        tabStripHeightConstraint = height
-
         contentContainer.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(contentContainer)
+        let contentTop = contentContainer.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor)
+        root.inset = contentTop
 
         NSLayoutConstraint.activate([
-            tabStrip.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            tabStrip.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            tabTop,
-            height,
-
             contentContainer.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             contentContainer.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            contentContainer.topAnchor.constraint(equalTo: tabStrip.bottomAnchor),
+            contentTop,
             contentContainer.bottomAnchor.constraint(equalTo: root.bottomAnchor)
         ])
 
@@ -303,12 +290,6 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
                                                name: .filemanRefreshChanged, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(refreshMetadata),
                                                name: .filemanMetadataChanged, object: nil)
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(showTabBarSettingChanged),
-            name: .filemanShowTabBarDidChange,
-            object: nil
-        )
     }
 
     override func viewDidLoad() {
@@ -357,10 +338,6 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
         guard enabled != showHidden else { return }
         showHidden = enabled
         refreshVisible()
-    }
-
-    @objc private func showTabBarSettingChanged() {
-        refreshTabStrip()
     }
 
     // MARK: - Loading
@@ -639,11 +616,6 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
 
     // MARK: - Tab strip
 
-    @objc private func tabDragVisibility(_ note: Notification) {
-        showingDropTarget = note.object != nil
-        refreshTabStrip()
-    }
-
     func comparisonChanged(_ model: ComparisonModel) {
         if activeTab.tool === model { updateOverlayTitle(model.title) }
         refreshTabStrip()
@@ -656,10 +628,6 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
 
     private func refreshTabStrip() {
         guard isViewLoaded else { return }
-        let show = showingDropTarget || tabs.count >= 2 || UserDefaults.standard.bool(forKey: SettingsKeys.alwaysShowTabBar)
-        tabStripHeightConstraint?.constant = show ? UITuning.tabStripHeight : 0
-        tabStrip.isHidden = !show
-        guard show else { return }
         let items = tabs.map { tab -> TabDisplayItem in
             let title = tab.title.trimmingCharacters(in: .whitespacesAndNewlines)
             return TabDisplayItem(
@@ -993,7 +961,7 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
         let browserDocument = localFile && ["html", "htm", "xhtml", "shtml"].contains(ext)
         let unknown = entry.kind == .file && !mediaExtensions.contains(ext) && FileKindRegistry.resolve(entry.name) == nil
         if ["zip", "7z", "rar"].contains(ext), !launchConfig.useMock {
-            accessArchive(entry, in: activeState, extract: false, tree: !localFile)
+            accessArchive(entry, in: activeState, extract: false, tree: ext == "zip" || !localFile)
         } else if !launchConfig.useMock && !browserDocument &&
             (HexWindowStore.accepts(entry) || StructuredModel.accepts(entry) || LogModel.accepts(entry) ||
              unknown || ["log", "logcat", "pdf"].contains(ext) || DocumentPreview.markdown.contains(ext)) {

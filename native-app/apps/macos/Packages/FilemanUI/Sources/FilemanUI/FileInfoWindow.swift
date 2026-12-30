@@ -1,6 +1,5 @@
 import AppKit
-import AVFoundation
-import ImageIO
+import SwiftUI
 import UniformTypeIdentifiers
 import FilemanCoreFFI
 import FilemanHost
@@ -18,6 +17,7 @@ private final class InfoStack: NSStackView {
 final class FileInfoWindow: NSWindowController, NSWindowDelegate {
     var attributePaths = [String]()
     var onClose: (() -> Void)?
+    private(set) var mediaFields = MediaMetadata.Fields()
     private var inspection: Task<Void, Never>?
     private var thumbnailTask: Task<Void, Never>?
     private(set) var packageLoaded = false
@@ -97,7 +97,8 @@ final class FileInfoWindow: NSWindowController, NSWindowDelegate {
             guard let row = item as? NSStackView else { return nil }
             return row.arrangedSubviews.compactMap { ($0 as? NSTextField)?.stringValue }.joined(separator: "  ")
         }
-        SystemPasteboardService.shared.copyString(rows.joined(separator: "\n"))
+        let media = mediaFields.map { L10n.t("native.info." + $0.0) + "  " + $0.1 }
+        SystemPasteboardService.shared.copyString((rows + media).joined(separator: "\n"))
     }
 
     init(entry: FileEntry, device: String = "local", core: LiveFilemanCore? = nil,
@@ -185,21 +186,24 @@ final class FileInfoWindow: NSWindowController, NSWindowDelegate {
                 }
             }
         }
+        if local, entry.kind == .file, MediaMetadata.supports(entry.name) {
+            let title = L10n.t("native.info.media")
+            let panel = NSHostingView(rootView: MediaDetails(title: title, fields: nil))
+            panel.sizingOptions = []
+            panel.widthAnchor.constraint(equalToConstant: 394).isActive = true
+            panel.heightAnchor.constraint(equalToConstant: 176).isActive = true
+            stack.insertArrangedSubview(panel, at: 1)
+            inspection = Task { [weak self, weak panel] in
+                let values = await MediaMetadata.read(URL(fileURLWithPath: entry.path), name: entry.name)
+                guard !Task.isCancelled else { return }
+                self?.mediaFields = values
+                panel?.rootView = MediaDetails(title: title, fields: values)
+            }
+        }
         window.setContentSize(stack.fittingSize)
         window.contentView = stack
         window.center()
         guard local, entry.kind == .file, let ext = entry.fileExtension?.lowercased() else { return }
-        if let type = UTType(filenameExtension: ext), type.conforms(to: .image) || type.conforms(to: .movie) || type.conforms(to: .audio) {
-            inspection = Task { [weak window] in
-                let values = await Self.media(URL(fileURLWithPath: entry.path), type)
-                guard let window, !Task.isCancelled else { return }
-                for (key, value) in values { row(key, value) }
-                let top = window.frame.maxY
-                window.setContentSize(stack.fittingSize)
-                window.setFrameTopLeftPoint(NSPoint(x: window.frame.minX, y: top))
-            }
-            return
-        }
         guard ext == "apk" else { return }
         let language = L10n.language == .zhHans ? "zh-CN" : "en-US"
         inspection = Task { [weak self, weak window] in
@@ -232,36 +236,6 @@ final class FileInfoWindow: NSWindowController, NSWindowDelegate {
     private static func describe(_ usage: SpaceUsage) -> String {
         L10n.t("native.info.usage", ["size": Format.bytes(usage.bytes), "files": String(usage.files),
                                      "folders": String(usage.directories)])
-    }
-
-    @concurrent static func media(_ url: URL, _ type: UTType) async -> [(String, String)] {
-        if type.conforms(to: .image) {
-            guard let image = CGImageSourceCreateWithURL(url as CFURL, nil),
-                  let meta = CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as? [CFString: Any],
-                  let w = meta[kCGImagePropertyPixelWidth], let h = meta[kCGImagePropertyPixelHeight] else { return [] }
-            return [("dimensions", "\(w) × \(h)")]
-        }
-        let asset = AVURLAsset(url: url)
-        var rows = [(String, String)]()
-        if let time = try? await asset.load(.duration), time.seconds.isFinite {
-            rows.append(("duration", String(format: "%.2f s", time.seconds)))
-        }
-        if let tracks = try? await asset.load(.tracks) {
-            for track in tracks {
-                if track.mediaType == .video, let size = try? await track.load(.naturalSize),
-                   let transform = try? await track.load(.preferredTransform) {
-                    let dimensions = size.applying(transform)
-                    rows.append(("dimensions", "\(Int(abs(dimensions.width))) × \(Int(abs(dimensions.height)))"))
-                    if let fps = try? await track.load(.nominalFrameRate) {
-                        rows.append(("frameRate", String(format: "%.2f fps", fps)))
-                    }
-                }
-                if let rate = try? await track.load(.estimatedDataRate), rate > 0 {
-                    rows.append((track.mediaType == .audio ? "audio" : "video", String(format: "%.0f kb/s", rate / 1000)))
-                }
-            }
-        }
-        return rows
     }
 
     private static func androidVersion(_ level: UInt32?) -> String {

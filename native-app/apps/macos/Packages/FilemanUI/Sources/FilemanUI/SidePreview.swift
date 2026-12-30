@@ -1,7 +1,6 @@
 import AppKit
 import FilemanCoreFFI
 import QuickLookUI
-import UniformTypeIdentifiers
 
 @MainActor
 final class SidePreview: NSView {
@@ -144,9 +143,8 @@ final class SidePreview: NSView {
                 self.addSubview(self.preview)
                 self.needsLayout = true
                 self.preview.previewItem = url as NSURL
-                if let ext = entry.fileExtension, let type = UTType(filenameExtension: ext),
-                   type.conforms(to: .movie) || type.conforms(to: .audio) || type.conforms(to: .image) {
-                    let values = await FileInfoWindow.media(url, type)
+                if let ext = entry.fileExtension, MediaMetadata.supports(entry.name) {
+                    let values = await MediaMetadata.read(url, name: entry.name)
                     guard !Task.isCancelled, self.current == entry else { return }
                     let rows = [ext.uppercased(), Format.fileSize(entry)] + values.map { L10n.t("native.info." + $0.0) + " " + $0.1 }
                     self.mediaInfo.stringValue = rows.joined(separator: "   ·   ")

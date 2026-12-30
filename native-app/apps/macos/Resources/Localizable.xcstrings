@@ -12802,6 +12802,57 @@
         }
       }
     },
+    "native.archive.empty": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "压缩包为空"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empty archive"
+          }
+        }
+      }
+    },
+    "native.archive.files": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{count} 个文件"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{count} files"
+          }
+        }
+      }
+    },
+    "native.archive.filter": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜索压缩包"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search archive"
+          }
+        }
+      }
+    },
     "native.archive.format": {
       "extractionState": "manual",
       "localizations": {
@@ -12815,6 +12866,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Format"
+          }
+        }
+      }
+    },
+    "native.archive.hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点按文件夹展开目录，选择文件即可预览。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click a folder to expand it or select a file to preview."
           }
         }
       }
@@ -12870,6 +12938,23 @@
         }
       }
     },
+    "native.archive.next": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下一个文件"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next file"
+          }
+        }
+      }
+    },
     "native.archive.optionalKey": {
       "extractionState": "manual",
       "localizations": {
@@ -12900,6 +12985,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Password (optional)"
+          }
+        }
+      }
+    },
+    "native.archive.previous": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上一个文件"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Previous file"
           }
         }
       }
@@ -19160,6 +19262,57 @@
         }
       }
     },
+    "native.info.album": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "专辑"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Album"
+          }
+        }
+      }
+    },
+    "native.info.aperture": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "光圈"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aperture"
+          }
+        }
+      }
+    },
+    "native.info.artist": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "艺术家"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Artist"
+          }
+        }
+      }
+    },
     "native.info.attributeConfirm": {
       "extractionState": "manual",
       "localizations": {
@@ -19228,6 +19381,23 @@
         }
       }
     },
+    "native.info.audioCodec": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音频编码"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio codec"
+          }
+        }
+      }
+    },
     "native.info.batchAttributes": {
       "extractionState": "manual",
       "localizations": {
@@ -19241,6 +19411,57 @@
           "stringUnit": {
             "state": "translated",
             "value": "Manage Extended Attributes…"
+          }
+        }
+      }
+    },
+    "native.info.bitrate": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "总码率"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Total bitrate"
+          }
+        }
+      }
+    },
+    "native.info.camera": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相机"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Camera"
+          }
+        }
+      }
+    },
+    "native.info.channels": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "声道数"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Channels"
           }
         }
       }
@@ -19275,6 +19496,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Created"
+          }
+        }
+      }
+    },
+    "native.info.date": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日期"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Date"
+          }
+        }
+      }
+    },
+    "native.info.depth": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "位深"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bit depth"
           }
         }
       }
@@ -19330,6 +19585,23 @@
         }
       }
     },
+    "native.info.iso": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "感光度"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ISO"
+          }
+        }
+      }
+    },
     "native.info.items": {
       "extractionState": "manual",
       "localizations": {
@@ -19360,6 +19632,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kind"
+          }
+        }
+      }
+    },
+    "native.info.lens": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "镜头"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lens"
+          }
+        }
+      }
+    },
+    "native.info.media": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "媒体信息"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Media Information"
           }
         }
       }
@@ -19398,6 +19704,23 @@
         }
       }
     },
+    "native.info.noMedia": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未读取到媒体信息"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No media information available"
+          }
+        }
+      }
+    },
     "native.info.path": {
       "extractionState": "manual",
       "localizations": {
@@ -19411,6 +19734,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Where"
+          }
+        }
+      }
+    },
+    "native.info.profile": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "色彩空间"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Color profile"
+          }
+        }
+      }
+    },
+    "native.info.sampleRate": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "采样率"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sample rate"
           }
         }
       }
@@ -19449,6 +19806,23 @@
         }
       }
     },
+    "native.info.shot": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拍摄时间"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Date taken"
+          }
+        }
+      }
+    },
     "native.info.size": {
       "extractionState": "manual",
       "localizations": {
@@ -19466,6 +19840,23 @@
         }
       }
     },
+    "native.info.subtitles": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "字幕编码"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subtitle codec"
+          }
+        }
+      }
+    },
     "native.info.target": {
       "extractionState": "manual",
       "localizations": {
@@ -19479,6 +19870,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Target"
+          }
+        }
+      }
+    },
+    "native.info.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "标题"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Title"
           }
         }
       }
@@ -19530,6 +19938,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Video bitrate"
+          }
+        }
+      }
+    },
+    "native.info.videoCodec": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "视频编码"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Video codec"
           }
         }
       }
@@ -23763,23 +24188,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Themes apply across windows. File thumbnails keep their original colors."
-          }
-        }
-      }
-    },
-    "native.settings.alwaysShowTabs": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "始终显示标签栏"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Always Show Tab Bar"
           }
         }
       }

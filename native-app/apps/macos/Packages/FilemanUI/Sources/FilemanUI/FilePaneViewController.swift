@@ -1652,10 +1652,8 @@ extension FilePaneViewController: NSTextFieldDelegate {
         }
         if rows.count == 1, let index = rows.first, state.entries[index].kind == .dir {
             draggedFolder = (state.entries[index], state, state.deviceId)
-            NotificationCenter.default.post(name: TabStripView.visibilityChanged, object: self)
         } else if draggedFolder != nil {
             draggedFolder = nil
-            NotificationCenter.default.post(name: TabStripView.visibilityChanged, object: nil)
         }
     }
 

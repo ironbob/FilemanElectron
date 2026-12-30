@@ -71,10 +71,10 @@ final class DualPaneViewController: NSSplitViewController {
     override func viewDidLayout() {
         super.viewDidLayout()
         let width = extent
-        guard width > 1, abs(width - lastExtent) > 1 else { return }
+        guard width > 1, width != lastExtent else { return }
         lastExtent = width
         guard let rightItem, !rightItem.isCollapsed else { return }
-        splitView.setPosition(width / 2, ofDividerAt: 0)
+        splitView.setPosition(floor((width - splitView.dividerThickness) / 2), ofDividerAt: 0)
     }
 
     func equalizePanesIfNeeded() {
@@ -82,6 +82,6 @@ final class DualPaneViewController: NSSplitViewController {
         let width = extent
         guard width > 0 else { return }
         lastExtent = width
-        splitView.setPosition(width / 2, ofDividerAt: 0)
+        splitView.setPosition(floor((width - splitView.dividerThickness) / 2), ofDividerAt: 0)
     }
 }

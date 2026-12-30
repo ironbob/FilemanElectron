@@ -209,16 +209,55 @@ final class FilePathControl: NSPathControl {
         shape.stroke()
     }
 
+    private func component(at point: NSPoint) -> (item: Int, rect: NSRect)? {
+        guard let cell = cell as? NSPathCell, bounds.contains(point),
+              let hit = cell.pathComponentCell(at: point, withFrame: bounds, in: self),
+              let item = cell.pathComponentCells.firstIndex(where: { $0 === hit }) else { return nil }
+        return (item, cell.rect(of: hit, withFrame: bounds, in: self))
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        copyMenu(at: convert(event.locationInWindow, from: nil))
+    }
+
+    func copyMenu(at point: NSPoint) -> NSMenu? {
+        guard let state = pane?.state, !state.path.isEmpty else { return nil }
+        let menu = NSMenu()
+        func add(_ label: String, _ path: String) {
+            let item = menu.addItem(withTitle: label, action: #selector(copyLocation(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = path
+            item.toolTip = path
+        }
+        if let hit = component(at: point) {
+            if let index = segmentIndex(for: hit.item), state.segments.indices.contains(index) {
+                let path = state.segments[index].fullPath
+                add(L10n.t("native.file.copyPath"), path)
+                if path == state.path { return menu }
+            } else if hiddenCount > 0 {
+                for segment in state.segments.prefix(hiddenCount).reversed() {
+                    add(segment.fullPath, segment.fullPath)
+                }
+                menu.addItem(.separator())
+            }
+        }
+        add(L10n.t("native.file.copyFolder"), state.path)
+        return menu
+    }
+
+    @objc private func copyLocation(_ sender: NSMenuItem) {
+        guard let path = sender.representedObject as? String else { return }
+        let workspace = pane?.delegate as? WorkspaceViewController
+        (workspace?.clipboard ?? SystemPasteboardService.shared).copyString(path)
+    }
+
     private func destination(at point: NSPoint) -> (path: String, rect: NSRect)? {
         guard let state = pane?.state, !state.isLoading, state.loadError == nil,
-              let cell = cell as? NSPathCell, bounds.contains(point),
-              let hit = cell.pathComponentCell(at: point, withFrame: bounds, in: self),
-              let item = cell.pathComponentCells.firstIndex(where: { $0 === hit }),
-              let index = segmentIndex(for: item),
+              let hit = component(at: point), let index = segmentIndex(for: hit.item),
               state.segments.indices.contains(index) else { return nil }
         let segment = state.segments[index]
         guard !segment.isArchiveRoot, !segment.isInsideArchive else { return nil }
-        return (segment.fullPath, cell.rect(of: hit, withFrame: bounds, in: self))
+        return (segment.fullPath, hit.rect)
     }
 
     func validate(_ drop: FileDrop, at point: NSPoint) -> NSDragOperation {

@@ -38,6 +38,7 @@ struct QuickLookHeader: View {
 struct QuickLookFallback: View {
     let entry: FileEntry
     let error: String?
+    let folder: QuickLookFolderSize?
     let local: Bool
     let system: () -> Void
 
@@ -50,10 +51,14 @@ struct QuickLookFallback: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            Image(systemName: entry.kind == .dir ? "folder" : "doc").font(.system(size: 50)).foregroundStyle(.secondary)
-            Text(L10n.t("preview.quickLook.unsupportedTitle", ["name": entry.name]))
-                .font(.headline).lineLimit(2).truncationMode(.middle)
-            Text(detail).foregroundStyle(.secondary)
+            if let folder {
+                FolderSummary(entry: entry, size: folder)
+            } else {
+                Image(systemName: entry.kind == .dir ? "folder" : "doc").font(.system(size: 50)).foregroundStyle(.secondary)
+                Text(L10n.t("preview.quickLook.unsupportedTitle", ["name": entry.name]))
+                    .font(.headline).lineLimit(2).truncationMode(.middle)
+                Text(detail).foregroundStyle(.secondary)
+            }
             if local {
                 HStack {
                     Button(L10n.t("preview.quickLook.systemQuickLook"), action: system)
@@ -64,5 +69,38 @@ struct QuickLookFallback: View {
             }
         }.multilineTextAlignment(.center).padding(30).frame(maxWidth: .infinity, maxHeight: .infinity)
             .themePanel()
+    }
+}
+
+private struct FolderSummary: View {
+    let entry: FileEntry
+    let size: QuickLookFolderSize
+    @ObservedObject private var appearance = AppearanceManager.shared
+
+    var body: some View {
+        let theme = appearance.theme
+        VStack(spacing: 10) {
+            if let icon = ThemeAssets.shared.file(entry, grid: true) {
+                Image(nsImage: icon).resizable().scaledToFit().frame(width: 80, height: 80)
+            } else {
+                Image(systemName: "folder.fill").font(.system(size: 62)).foregroundStyle(Color(nsColor: theme.accent))
+            }
+            Text(entry.name).font(.title3.weight(.semibold)).lineLimit(2).truncationMode(.middle).help(entry.path)
+            if let totals = size.totals {
+                Text(Format.bytes(totals.bytes)).font(.system(size: 30, weight: .medium)).monospacedDigit()
+                Text(L10n.t("dialogs.fileInfo.itemCountLabel", ["fileCount": String(totals.files),
+                                                                "dirCount": String(totals.folders)]))
+                    .monospacedDigit().foregroundStyle(Color(nsColor: theme.secondary))
+            }
+            if size.running {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(L10n.t("native.info.scanning"))
+                }.foregroundStyle(Color(nsColor: theme.secondary))
+            } else if let warning = size.warning {
+                Label(warning, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                    .lineLimit(3).help(warning)
+            }
+        }.foregroundStyle(Color(nsColor: theme.ink))
     }
 }

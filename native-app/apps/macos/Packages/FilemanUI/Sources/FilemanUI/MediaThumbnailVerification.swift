@@ -64,6 +64,10 @@ extension LiveWorkspaceVerification {
               let preview = previewPart(content, NSImageView.self, id: "infoThumbnail")
         else { throw Failure("Info thumbnail") }
         try await eventually("Info video frame") { preview.image?.size == wide }
+        try await eventually("MKV metadata in file information") {
+            info.mediaFields.contains { $0.0 == "videoCodec" && $0.1.contains("HEVC") }
+        }
+        try await recordInspection(content, "MediaInfo")
         info.close()
         workspace.setViewMode(.grid)
         pane.view.layoutSubtreeIfNeeded()

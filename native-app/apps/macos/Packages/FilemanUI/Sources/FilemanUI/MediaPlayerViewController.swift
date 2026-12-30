@@ -209,6 +209,8 @@ final class MediaPlayerViewController: NSViewController, OverlayLifecycle {
 
     private let controlsGlass = PlayerGlass(radius: 28)
     private let closeButton = NSButton()
+    private let infoButton = NSButton()
+    private let infoPopover = NSPopover()
     private let closeGlass = PlayerGlass(radius: 16)
     private let loadingGlass = PlayerGlass(radius: 14)
     private let loadingContent = NSView()
@@ -294,6 +296,7 @@ final class MediaPlayerViewController: NSViewController, OverlayLifecycle {
     @objc private func applyTheme() {
         let theme = FilemanTheme.current
         closeButton.contentTintColor = theme.ink
+        infoButton.contentTintColor = theme.ink
         loadingLabel.textColor = theme.ink
         toastLabel.textColor = theme.ink
         canvasView.metalLayer?.backgroundColor = theme.videoMatte.cgColor
@@ -328,12 +331,25 @@ final class MediaPlayerViewController: NSViewController, OverlayLifecycle {
         button.toolTip = L10n.t("native.media.close")
         button.setAccessibilityLabel(L10n.t("native.media.close"))
         button.frame = NSRect(x: 0, y: 0, width: 32, height: 32)
-        closeGlass.host(button)
+        let group = NSView(frame: NSRect(x: 0, y: 0, width: 66, height: 32))
+        group.addSubview(button)
+        infoButton.frame = NSRect(x: 34, y: 0, width: 32, height: 32)
+        infoButton.identifier = .init("playerInfo")
+        infoButton.title = ""
+        infoButton.image = Symbol.image("info.circle", pointSize: 16, weight: .medium)
+        infoButton.imagePosition = .imageOnly
+        infoButton.isBordered = false
+        infoButton.target = self
+        infoButton.action = #selector(showMediaInfo)
+        infoButton.toolTip = L10n.t("native.info.media")
+        infoButton.setAccessibilityLabel(L10n.t("native.info.media"))
+        group.addSubview(infoButton)
+        closeGlass.host(group)
 
         NSLayoutConstraint.activate([
             closeGlass.leadingAnchor.constraint(equalTo: surfaceView.leadingAnchor, constant: 14),
             closeGlass.topAnchor.constraint(equalTo: surfaceView.topAnchor, constant: 14),
-            closeGlass.widthAnchor.constraint(equalToConstant: 32),
+            closeGlass.widthAnchor.constraint(equalToConstant: 66),
             closeGlass.heightAnchor.constraint(equalToConstant: 32)
         ])
     }
@@ -617,7 +633,7 @@ final class MediaPlayerViewController: NSViewController, OverlayLifecycle {
             hideWorkItem = nil
             return
         }
-        if isPointerInsideControls() {
+        if infoPopover.isShown || isPointerInsideControls() {
             scheduleHideIfNeeded(after: 1.0)
             return
         }
@@ -657,6 +673,13 @@ final class MediaPlayerViewController: NSViewController, OverlayLifecycle {
     }
 
     // MARK: - Actions
+
+    @objc private func showMediaInfo() {
+        if infoPopover.isShown { infoPopover.close(); return }
+        infoPopover.behavior = .transient
+        infoPopover.contentViewController = NSHostingController(rootView: PlayerInfo(url: handle.localPath, title: mediaTitle))
+        infoPopover.show(relativeTo: infoButton.bounds, of: infoButton, preferredEdge: .minY)
+    }
 
     @objc private func closePressed() {
         shutdown()
@@ -764,6 +787,7 @@ final class MediaPlayerViewController: NSViewController, OverlayLifecycle {
     func shutdown() {
         guard !didShutdown else { return }
         didShutdown = true
+        infoPopover.close()
         hideWorkItem?.cancel()
         toastWorkItem?.cancel()
         readyFallbackWork?.cancel()

@@ -12,7 +12,6 @@ private struct SettingsView: View {
     @AppStorage("fileman.defaultView") private var defaultView = PaneViewMode.list.rawValue
     @AppStorage("fileman.confirmTrash") private var confirmTrash = true
     @AppStorage(SettingsKeys.autoRefresh) private var autoRefresh = true
-    @AppStorage(SettingsKeys.alwaysShowTabBar) private var alwaysShowTabBar = false
     @ObservedObject private var languageStore = LanguageStore.shared
 
     private func themeChoice(_ mode: AppearanceMode) -> some View {
@@ -82,7 +81,6 @@ private struct SettingsView: View {
                 }.pickerStyle(.segmented)
                 Toggle(L10n.t("settings.showHidden"), isOn: $showHidden)
                 Toggle(L10n.t("native.settings.showPermissions"), isOn: $showPermissions)
-                Toggle(L10n.t("native.settings.alwaysShowTabs"), isOn: $alwaysShowTabBar)
                 Toggle(L10n.t("native.file.restoreTabs"), isOn: $restoreTabs)
                 Toggle(L10n.t("native.file.confirmTrashSetting"), isOn: $confirmTrash)
                 Toggle(L10n.t("native.file.autoRefresh"), isOn: $autoRefresh)
@@ -143,9 +141,6 @@ private struct SettingsView: View {
         }
         .onChange(of: autoRefresh) { _, _ in
             NotificationCenter.default.post(name: .filemanRefreshChanged, object: nil)
-        }
-        .onChange(of: alwaysShowTabBar) { _, _ in
-            NotificationCenter.default.post(name: .filemanShowTabBarDidChange, object: nil)
         }
     }
 }

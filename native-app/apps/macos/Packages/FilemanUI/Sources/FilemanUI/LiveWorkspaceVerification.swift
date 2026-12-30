@@ -114,6 +114,10 @@ public enum LiveWorkspaceVerification {
         workspace.logLibrary = LogLibrary(defaults: isolated)
         workspace.comparisonHistory = ComparisonHistory(defaults: isolated)
         defer { isolated.removePersistentDomain(forName: suite) }
+        if environment["FILEMAN_VERIFY_FOLDER_SIZE_ONLY"] == "1" {
+            try await verifyFolderSize(controller, root: root)
+            return
+        }
         if environment["FILEMAN_VERIFY_THUMBNAILS_ONLY"] == "1" {
             try await verifyLocalThumbnails(controller)
             return
@@ -128,6 +132,10 @@ public enum LiveWorkspaceVerification {
         }
         if environment["FILEMAN_VERIFY_APK_ONLY"] == "1" {
             try await verifyPackage(root: root, controller: controller)
+            return
+        }
+        if environment["FILEMAN_VERIFY_BROWSER_ONLY"] == "1" {
+            try await verifyBrowser(controller)
             return
         }
         if environment["FILEMAN_VERIFY_VIDEO_ONLY"] == "1" {
@@ -257,7 +265,7 @@ public enum LiveWorkspaceVerification {
             !env.taskCenter.hasUnfinishedFileOperations && !state.isLoading && state.entries.contains { $0.name == "test.zip" }
         }
         guard let zip = state.entries.first(where: { $0.name == "test.zip" }) else { throw Failure("ZIP missing") }
-        workspace.open(entry: zip)
+        workspace.accessArchive(zip, in: state, extract: false)
         try await eventually("enter ZIP") { state.isArchive && !state.isLoading && state.entries.first?.name == original.lastPathComponent }
         workspace.pane(for: state)?.selectEntry(at: 0)
         guard !workspace.canPerform(.checksum), !workspace.canPerform(.delete), !workspace.canPerform(.rename), !workspace.canPerform(.paste) else {
@@ -518,6 +526,61 @@ public enum LiveWorkspaceVerification {
             }
         }
         print("FILEMAN_LOCAL_PASS list grid copy duplicate filter watch navigation tabs tasks split restore rename undo ZIP")
+    }
+
+    private static func verifyFolderSize(_ controller: MainWindowController, root: URL) async throws {
+        let workspace = controller.workspaceViewController
+        let state = workspace.activeState
+        let parent = root.appending(path: "Folders")
+        let album = parent.appending(path: "旅行照片")
+        let sub = album.appending(path: "海边")
+        let empty = parent.appending(path: "Empty")
+        let fm = FileManager.default
+        for dir in [sub, empty] { try fm.createDirectory(at: dir, withIntermediateDirectories: true) }
+        try Data(repeating: 1, count: 8192).write(to: sub.appending(path: "cover.bin"))
+        try Data(repeating: 2, count: 1024).write(to: album.appending(path: ".hidden"))
+        try fm.createSymbolicLink(at: album.appending(path: "loop"), withDestinationURL: album)
+        workspace.navigate(state: state, to: .init(deviceId: "local", path: parent.path, title: nil, sidebarID: nil),
+                           recordHistory: false)
+        try await eventually("Folder fixtures") { !state.isLoading && state.path == parent.path && state.entries.count == 2 }
+        guard let pane = workspace.pane(for: state),
+              let index = state.entries.firstIndex(where: { $0.path == album.path }) else { throw Failure("Album") }
+        pane.selectEntry(at: index)
+        workspace.run(.preview)
+        defer { workspace.closeOverlay() }
+        func current() throws -> QuickLookFolderSize {
+            guard let host = previewPart(workspace.view, NSHostingView<QuickLookFallback>.self),
+                  let size = host.rootView.folder else { throw Failure("Folder preview") }
+            return size
+        }
+        guard let header = previewPart(workspace.view, NSHostingView<QuickLookHeader>.self) else {
+            throw Failure("Quick Look controls")
+        }
+        let first = try current()
+        guard first.running, first.totals == nil else { throw Failure("Blocking folder preview") }
+        let delta = index == 0 ? 1 : -1
+        header.rootView.step(delta)
+        let second = try current()
+        try await eventually("Empty folder") { !second.running && !first.running }
+        guard first.totals == nil, second.totals == .init(), second.warning == nil else {
+            throw Failure("Stale result after changing folders")
+        }
+        header.rootView.step(-delta)
+        let measured = try current()
+        try await eventually("Recursive directory size") { !measured.running }
+        guard measured.totals == .init(bytes: 9216, files: 2, folders: 1), measured.warning == nil else {
+            throw Failure("Folder usage \(String(describing: measured.totals)) \(measured.warning ?? "")")
+        }
+        try await recordInspection(workspace.view, "FolderSize")
+        header.rootView.step(delta)
+        let closing = try current()
+        header.rootView.close()
+        try await eventually("Close during calculation") { !closing.running && !workspace.hasOverlay }
+        guard closing.totals == nil else { throw Failure("Scan continued after close") }
+        let missing = QuickLookFolderSize()
+        await missing.measure(.init(path: parent.appending(path: "missing").path), core: workspace.core, inArchive: false)
+        guard missing.warning != nil && missing.totals == nil else { throw Failure("Missing folder reported zero") }
+        print("FILEMAN_FOLDER_SIZE_PASS async recursive hidden symlink empty navigate cancel error")
     }
 
     static func previewPart<T: NSView>(_ view: NSView, _ type: T.Type, id: String? = nil) -> T? {

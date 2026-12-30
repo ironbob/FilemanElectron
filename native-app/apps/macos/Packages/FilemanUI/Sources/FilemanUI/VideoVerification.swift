@@ -71,7 +71,8 @@ extension LiveWorkspaceVerification {
         let original = appearance.theme.mode
         defer { appearance.install(original, notify: true) }
         let panels = player.view.subviews.compactMap { $0 as? PlayerGlass }
-        guard panels.count == 4, let controls = panels.max(by: { $0.frame.width < $1.frame.width })?.contentView,
+        guard let info = previewPart(player.view, NSButton.self, id: "playerInfo"), info.action != nil,
+              info.bounds.width >= 30, panels.count == 4, let controls = panels.max(by: { $0.frame.width < $1.frame.width })?.contentView,
               let canvas = previewPart(player.view, MPVCanvasView.self) else { throw Failure("Video controls") }
         for mode in AppearanceMode.allCases {
             appearance.install(mode, notify: true)

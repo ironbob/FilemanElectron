@@ -20,13 +20,22 @@ final class FolderContents: WorkspaceTool {
     private(set) var indexed = false
     private var directoryCache = [String: [FileEntry]]()
 
+    var searching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    func relativePath(_ row: Row) -> String {
+        row.id.hasPrefix(root.path) ? String(row.id.dropFirst(root.path.count)) : row.entry.name
+    }
+
     var visibleRows: [Row] {
-        guard archive, !query.isEmpty, indexed else { return rows }
+        guard archive else { return rows }
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !needle.isEmpty else { return rows }
+        guard indexed else { return [] }
         var visible = [Row]()
         var keepParentAt: Int?
         for row in fullTree.reversed() {
             let ancestor = keepParentAt.map { row.depth < $0 } ?? false
-            if ancestor || row.entry.name.localizedCaseInsensitiveContains(query) {
+            if ancestor || row.entry.name.localizedCaseInsensitiveContains(needle) {
                 visible.append(row)
                 keepParentAt = row.depth == 0 ? nil : row.depth
             }
@@ -35,12 +44,13 @@ final class FolderContents: WorkspaceTool {
     }
 
     var summary: String {
-        let files = (indexed ? fullTree : rows).filter { $0.entry.kind == .file }
+        let files = fullTree.filter { $0.entry.kind == .file }
         let bytes = files.reduce(UInt64(0)) { $0.addingReportingOverflow($1.entry.size).overflow ? UInt64.max : $0 + $1.entry.size }
-        return "\(files.count) · " + Format.bytes(bytes)
+        return L10n.t("native.archive.files", ["count": String(files.count)]) + " · " + Format.bytes(bytes)
     }
 
     func collapseAll() {
+        guard !running else { return }
         query = ""
         rows.removeAll { $0.depth > 0 }
         expanded.removeAll()
@@ -48,7 +58,12 @@ final class FolderContents: WorkspaceTool {
     }
 
     func expandAll() {
+        guard !running else { return }
         guard indexed else { indexArchive(expanding: true); return }
+        revealAll()
+    }
+
+    private func revealAll() {
         query = ""
         rows = fullTree
         expanded = Set(rows.filter { $0.entry.kind == .dir }.map(\.id))
@@ -81,7 +96,7 @@ final class FolderContents: WorkspaceTool {
                 }
                 fullTree = all
                 indexed = true
-                if expanding { expandAll() }
+                if expanding { revealAll() }
             } catch {
                 if !Task.isCancelled { message = inspectionError(error) }
             }
@@ -180,7 +195,9 @@ final class FolderContents: WorkspaceTool {
     }
 
     func toggle(_ row: Row) {
-        guard let index = rows.firstIndex(where: { $0.id == row.id }), !running, let core = workspace?.core else { return }
+        guard row.entry.kind == .dir, !searching,
+              let index = rows.firstIndex(where: { $0.id == row.id }), !running, let core = workspace?.core else { return }
+        selected = row.id
         let first = index + 1
         if expanded.remove(row.id) != nil {
             var end = first
@@ -243,72 +260,13 @@ private struct ContentsView: View {
     var body: some View {
         let visibleRows = model.visibleRows
         let current = visibleRows.first { $0.id == model.selected }
-        VStack {
-            HStack {
-                Text(model.title + " · \(visibleRows.count)").lineLimit(1)
-                if model.running { ProgressView().controlSize(.small) }
-                Text(model.message).foregroundStyle(.secondary).lineLimit(1).help(model.message)
-                Spacer()
-                if model.archive, let current, current.entry.canBrowseArchive {
-                    Button(L10n.t("native.file.archiveTree")) { model.openNested(current) }
-                }
-                if let current, !model.archive, model.root.deviceID == "local", WorkspaceViewController.isEditablePicture(current.entry) {
-                    Button(L10n.t("native.file.editImage")) { model.edit(current) }
-                }
-                Button { model.step(-1) } label: { Image(systemName: "chevron.left") }
-                Button { model.step(1) } label: { Image(systemName: "chevron.right") }
-                if model.running {
-                    Button(L10n.t("native.file.cancel")) { model.cancel() }
-                } else {
-                    Button(L10n.t("native.file.refresh")) { model.reload() }
-                }
-            }.padding(.horizontal).padding(.top, 10)
+        Group {
             if model.archive {
-                HStack {
-                    TextField(L10n.t("preview.zip.searchPlaceholder"), text: $model.query)
-                        .textFieldStyle(.roundedBorder)
-                        .disabled(!model.indexed && model.running && model.query.isEmpty)
-                        .onChange(of: model.query) { _, query in
-                            if !query.isEmpty { model.indexArchive(expanding: false) }
-                        }
-                        .onSubmit { model.indexArchive(expanding: false) }
-                    if !model.query.isEmpty {
-                        Button { model.query = "" } label: { Image(systemName: "xmark.circle") }
-                    }
-                    Button(L10n.t("preview.common.expandAll")) { model.expandAll() }.disabled(model.running)
-                    Button(L10n.t("preview.common.collapseAll")) { model.collapseAll() }.disabled(model.running)
-                    if model.indexed { Text(model.summary).monospacedDigit().foregroundStyle(.secondary) }
-                }.padding(.horizontal)
-            }
-            HSplitView {
-                ScrollViewReader { scroll in
-                    List(visibleRows, selection: $model.selected) { row in
-                        HStack {
-                            if row.entry.kind == .dir {
-                                Button { model.toggle(row) } label: {
-                                    Image(systemName: !model.query.isEmpty || model.expanded.contains(row.id) ? "chevron.down" : "chevron.right")
-                                }.buttonStyle(.plain).disabled(model.running || !model.query.isEmpty)
-                            }
-                            Image(systemName: row.entry.kind == .dir ? "folder" : (model.archive ? "doc" : "photo"))
-                            Text(row.entry.name).lineLimit(1).truncationMode(.middle)
-                            Spacer()
-                            Text(Format.fileSize(row.entry)).font(.caption)
-                        }.padding(.leading, CGFloat(min(row.depth, 16)) * 12).help(row.id).tag(row.id)
-                    }.onChange(of: model.selected) { _, path in if let path { scroll.scrollTo(path) } }
-                }.frame(minWidth: 160, idealWidth: 285, maxWidth: 520)
-                VStack {
-                    if let handle {
-                        ContentsQuickLook(url: handle.localPath)
-                    } else if !error.isEmpty {
-                        Text(error).textSelection(.enabled)
-                    } else if current?.entry.kind == .file {
-                        ProgressView()
-                    } else {
-                        Text(visibleRows.isEmpty && !model.running ? L10n.t("native.quickJump.empty") :
-                             L10n.t("native.file.previewPrompt")).foregroundStyle(.secondary)
-                    }
-                    if let current { Text(current.id).font(.caption).lineLimit(1).truncationMode(.middle).textSelection(.enabled) }
-                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                ArchiveBrowser(model: model, rows: visibleRows, current: current) {
+                    preview(current, empty: visibleRows.isEmpty)
+                }
+            } else {
+                collection(visibleRows, current: current)
             }
         }.task(id: current?.id) {
             release()
@@ -325,6 +283,61 @@ private struct ContentsView: View {
                 if !Task.isCancelled { error = inspectionError(failure) }
             }
         }.onDisappear { release() }
+    }
+
+    private func collection(_ visibleRows: [FolderContents.Row], current: FolderContents.Row?) -> some View {
+        VStack {
+            HStack {
+                Text(model.title + " · \(visibleRows.count)").lineLimit(1)
+                if model.running { ProgressView().controlSize(.small) }
+                Text(model.message).foregroundStyle(.secondary).lineLimit(1).help(model.message)
+                Spacer()
+                if let current, model.root.deviceID == "local", WorkspaceViewController.isEditablePicture(current.entry) {
+                    Button(L10n.t("native.file.editImage")) { model.edit(current) }
+                }
+                Button { model.step(-1) } label: { Image(systemName: "chevron.left") }
+                Button { model.step(1) } label: { Image(systemName: "chevron.right") }
+                if model.running {
+                    Button(L10n.t("native.file.cancel")) { model.cancel() }
+                } else {
+                    Button(L10n.t("native.file.refresh")) { model.reload() }
+                }
+            }.padding(.horizontal).padding(.top, 10)
+            HSplitView {
+                ScrollViewReader { scroll in
+                    List(visibleRows, selection: $model.selected) { row in
+                        HStack {
+                            if row.entry.kind == .dir {
+                                Button { model.toggle(row) } label: {
+                                    Image(systemName: !model.query.isEmpty || model.expanded.contains(row.id) ? "chevron.down" : "chevron.right")
+                                }.buttonStyle(.plain).disabled(model.running || !model.query.isEmpty)
+                            }
+                            Image(systemName: row.entry.kind == .dir ? "folder" : (model.archive ? "doc" : "photo"))
+                            Text(row.entry.name).lineLimit(1).truncationMode(.middle)
+                            Spacer()
+                            Text(Format.fileSize(row.entry)).font(.caption)
+                        }.padding(.leading, CGFloat(min(row.depth, 16)) * 12).help(row.id).tag(row.id)
+                    }.onChange(of: model.selected) { _, path in if let path { scroll.scrollTo(path) } }
+                }.frame(minWidth: 160, idealWidth: 285, maxWidth: 520)
+                preview(current, empty: visibleRows.isEmpty)
+            }
+        }
+    }
+
+    private func preview(_ current: FolderContents.Row?, empty: Bool) -> some View {
+        VStack {
+            if let handle {
+                ContentsQuickLook(url: handle.localPath)
+            } else if !error.isEmpty {
+                Text(error).textSelection(.enabled)
+            } else if current?.entry.kind == .file {
+                ProgressView()
+            } else {
+                Text(empty && !model.running ? L10n.t("native.quickJump.empty") :
+                     L10n.t("native.file.previewPrompt")).foregroundStyle(.secondary)
+            }
+            if let current, !model.archive { Text(current.id).font(.caption).lineLimit(1).truncationMode(.middle).textSelection(.enabled) }
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
