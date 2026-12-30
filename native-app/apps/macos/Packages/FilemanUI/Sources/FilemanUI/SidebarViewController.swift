@@ -318,7 +318,7 @@ final class SidebarGroupCellView: NSTableCellView {
             crest.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
             crest.centerYAnchor.constraint(equalTo: centerYAnchor),
             crest.heightAnchor.constraint(equalToConstant: 20), crestWidth,
-            titleField.leadingAnchor.constraint(equalTo: crest.trailingAnchor, constant: 2),
+            titleField.leadingAnchor.constraint(equalTo: crest.trailingAnchor, constant: 6),
             titleField.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -8),
             titleField.centerYAnchor.constraint(equalTo: centerYAnchor)
         ])
@@ -332,7 +332,7 @@ final class SidebarGroupCellView: NSTableCellView {
         crest.image = FilemanTheme.current.illustrated ? ThemeAssets.shared.symbol(.crest) : nil
         crestWidth.constant = crest.image == nil ? 0 : 24
         titleField.stringValue = title
-        titleField.textColor = FilemanTheme.current.themed ? FilemanTheme.current.accent : .secondaryLabelColor
+        titleField.textColor = FilemanTheme.current.secondary
         setAccessibilityLabel(title)
     }
 }

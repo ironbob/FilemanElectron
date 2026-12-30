@@ -660,6 +660,9 @@
   "native.sidebar.tag.purple": { "zh-Hans": "紫", "en": "Purple" },
   "native.sidebar.tag.gray": { "zh-Hans": "灰", "en": "Gray" },
 
+  "native.path.copied": { "zh-Hans": "路径已复制", "en": "Path copied" },
+  "native.search.folder": { "zh-Hans": "搜索 {name}", "en": "Search {name}" },
+  "native.search.subfolders": { "zh-Hans": "搜索 {name} 及子目录", "en": "Search {name} and subfolders" },
   "native.search.placeholder": { "zh-Hans": "搜索当前目录", "en": "Search this folder" },
   "native.pane.empty": { "zh-Hans": "此文件夹为空", "en": "This folder is empty" },
   "native.pane.loading": { "zh-Hans": "正在载入…", "en": "Loading…" },

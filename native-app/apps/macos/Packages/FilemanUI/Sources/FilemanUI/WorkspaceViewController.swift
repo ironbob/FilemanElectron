@@ -601,8 +601,11 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
         guard isViewLoaded else { return }
         let side = activeTab.activeSide
         let rightVisible = activeTab.rightPaneVisible
+        dualPaneVC.leftPane.dualVisible = rightVisible
+        dualPaneVC.rightPane.dualVisible = rightVisible
         dualPaneVC.leftPane.isActivePane = side == .left
         dualPaneVC.rightPane.isActivePane = side == .right && rightVisible
+        refreshTabStrip()
     }
 
     func focusActivePaneIfWindowAvailable() {
@@ -629,10 +632,11 @@ final class WorkspaceViewController: NSViewController, FilePaneDelegate {
     private func refreshTabStrip() {
         guard isViewLoaded else { return }
         let items = tabs.map { tab -> TabDisplayItem in
-            let title = tab.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            let title = (tab.pairedFolders?.title ?? tab.title).trimmingCharacters(in: .whitespacesAndNewlines)
             return TabDisplayItem(
                 id: tab.id,
-                title: (tab.pinned ? "◆ " : "") + (title.isEmpty ? L10n.t("native.tab.untitled") : title)
+                title: (tab.pinned ? "◆ " : "") + (title.isEmpty ? L10n.t("native.tab.untitled") : title),
+                pair: tab.pairedFolders
             )
         }
         tabStrip.configure(tabs: items, activeID: activeTab.id)

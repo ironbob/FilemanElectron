@@ -1397,7 +1397,8 @@ public enum LiveWorkspaceVerification {
         defer { window.setFrame(original, display: false) }
 
         func checkFit(_ table: PaneTableView) throws {
-            guard let scroll = table.enclosingScrollView, !scroll.hasHorizontalScroller,
+            guard !table.usesAlternatingRowBackgroundColors,
+                  let scroll = table.enclosingScrollView, !scroll.hasHorizontalScroller,
                   scroll.contentSize.width > 0, abs(table.frame.width - scroll.contentSize.width) <= 1,
                   let last = table.tableColumns.lastIndex(where: { !$0.isHidden }),
                   abs(table.rect(ofColumn: last).maxX - scroll.contentSize.width) <= 1 else {

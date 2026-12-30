@@ -22951,6 +22951,23 @@
         }
       }
     },
+    "native.path.copied": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "路径已复制"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Path copied"
+          }
+        }
+      }
+    },
     "native.pic.add": {
       "extractionState": "manual",
       "localizations": {
@@ -24090,6 +24107,23 @@
         }
       }
     },
+    "native.search.folder": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜索 {name}"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search {name}"
+          }
+        }
+      }
+    },
     "native.search.history": {
       "extractionState": "manual",
       "localizations": {
@@ -24137,6 +24171,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Search this folder and subfolders"
+          }
+        }
+      }
+    },
+    "native.search.subfolders": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜索 {name} 及子目录"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search {name} and subfolders"
           }
         }
       }

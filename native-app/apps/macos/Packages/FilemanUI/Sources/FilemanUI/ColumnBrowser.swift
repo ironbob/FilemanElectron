@@ -102,7 +102,7 @@ final class DirectoryColumn: NSObject, NSTableViewDataSource, NSTableViewDelegat
         table.rowSizeStyle = .custom
         table.rowHeight = UITuning.paneRowHeight
         table.intercellSpacing = .zero
-        table.usesAlternatingRowBackgroundColors = true
+        table.usesAlternatingRowBackgroundColors = false
         table.dataSource = self
         table.delegate = self
         table.target = self

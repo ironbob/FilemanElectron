@@ -226,6 +226,26 @@ final class FileRowCellView: NSTableCellView {
 final class FileGridItemView: NSView {
     let iconImageView = NSImageView()
     private let playBadge = NSImageView()
+    private let favoriteBadge = NSImageView()
+    private var hovered = false
+    var paneActive = true {
+        didSet { if oldValue != paneActive { needsDisplay = true } }
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        hovered = true
+        if !isSelectedForDisplay { BrowserMotion.fade(self, duration: 0.09) }
+        needsDisplay = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        hovered = false
+        needsDisplay = true
+    }
+
+    func showFavorite(_ favorite: Bool) {
+        favoriteBadge.isHidden = !favorite
+    }
     let labelField = NSTextField(labelWithString: "")
     let gitLabel = NSTextField(labelWithString: "")
     private var badgeColor: NSColor = .systemOrange
@@ -244,9 +264,16 @@ final class FileGridItemView: NSView {
         labelField.font = .systemFont(ofSize: 12)
         labelField.textColor = .labelColor
         labelField.alignment = .center
-        labelField.lineBreakMode = .byTruncatingMiddle
-        labelField.maximumNumberOfLines = 1
+        labelField.cell?.usesSingleLineMode = false
+        labelField.cell?.wraps = true
+        labelField.lineBreakMode = .byCharWrapping
+        labelField.maximumNumberOfLines = 2
+        BrowserMotion.track(self)
         addSubview(iconImageView)
+        favoriteBadge.image = Symbol.image("star.circle.fill", pointSize: 17)
+        favoriteBadge.contentTintColor = .systemOrange
+        favoriteBadge.isHidden = true
+        addSubview(favoriteBadge)
         playBadge.image = NSImage(systemSymbolName: "play.fill", accessibilityDescription: nil)
         playBadge.contentTintColor = .white
         playBadge.imageScaling = .scaleProportionallyDown
@@ -268,7 +295,7 @@ final class FileGridItemView: NSView {
     override var isFlipped: Bool { true }
 
     override var intrinsicContentSize: NSSize {
-        NSSize(width: 108, height: iconSize + 38)
+        NSSize(width: 108, height: iconSize + 54)
     }
 
     override func layout() {
@@ -280,6 +307,7 @@ final class FileGridItemView: NSView {
             width: icon,
             height: icon
         )
+        favoriteBadge.frame = NSRect(x: iconImageView.frame.maxX - 15, y: 9, width: 18, height: 18)
         if !playBadge.isHidden, let size = iconImageView.image?.size {
             let ratio = min(1, icon / max(size.width, size.height, 1))
             playBadge.frame = NSRect(x: iconImageView.frame.midX - size.width * ratio / 2 + 2,
@@ -290,8 +318,9 @@ final class FileGridItemView: NSView {
             x: 8,
             y: 10 + icon + 5,
             width: bounds.width - (gitLabel.isHidden ? 16 : 30),
-            height: 16
+            height: 32
         )
+        fitName()
         gitLabel.frame = NSRect(x: bounds.width - 20, y: 10 + icon + 6, width: 14, height: 16)
     }
 
@@ -325,6 +354,50 @@ final class FileGridItemView: NSView {
         refreshSelectionAppearance()
     }
 
+    // Preserve the suffix on long names without changing the selection or rename value.
+    private var fullName = ""
+    private func fitName() {
+        guard let font = labelField.font, !fullName.isEmpty, labelField.bounds.width > 8 else { return }
+        let text = Self.displayName(fullName, width: labelField.bounds.width - 12, font: font)
+        if labelField.stringValue != text { labelField.stringValue = text }
+    }
+
+    static func displayName(_ name: String, width: CGFloat, font: NSFont) -> String {
+        func fits(_ text: String) -> Bool {
+            ceil((text as NSString).size(withAttributes: [.font: font]).width) <= width
+        }
+        guard !fits(name) else { return name }
+        var first = ""
+        for character in name {
+            let next = first + String(character)
+            if !fits(next) { break }
+            first = next
+        }
+        let ext = (name as NSString).pathExtension
+        if !ext.isEmpty && fits("." + ext) {
+            first = String(first.prefix(max(0, name.count - ext.count - 1)))
+        }
+        var tail = String(name.dropFirst(first.count))
+        if fits(tail) {
+            // Avoid orphaned letters or a lone extension on line two.
+            while first.count > 1, first.count > tail.count, let character = first.last {
+                let candidate = String(character) + tail
+                guard fits(candidate) else { break }
+                tail = candidate
+                first.removeLast()
+            }
+        } else {
+            var suffix = "…"
+            for character in tail.reversed() {
+                let candidate = "…" + String(character) + suffix.dropFirst()
+                guard fits(candidate) else { break }
+                suffix = candidate
+            }
+            tail = suffix
+        }
+        return first + "\n" + tail
+    }
+
     func showThumbnail(_ image: NSImage, movie: Bool) {
         iconImageView.image = image
         playBadge.isHidden = !movie || min(image.size.width, image.size.height) < 20
@@ -340,7 +413,8 @@ final class FileGridItemView: NSView {
         badgeColor = entry.gitStatus?.tint ?? .secondaryLabelColor
         refreshSelectionAppearance()
         needsLayout = true
-        labelField.stringValue = entry.kind == .symlink ? "↗ " + entry.name : entry.name
+        fullName = entry.kind == .symlink ? "↗ " + entry.name : entry.name
+        labelField.stringValue = fullName
         labelField.toolTip = entry.symlinkTarget.map { entry.path + " → " + $0 } ?? entry.path
         needsDisplay = true
         setAccessibilityLabel(entry.name)
@@ -353,21 +427,24 @@ final class FileGridItemView: NSView {
     }
 
     private func refreshSelectionAppearance() {
-        gitLabel.textColor = (isSelectedForDisplay && windowIsActive) ? .alternateSelectedControlTextColor : badgeColor
-        labelField.textColor = (isSelectedForDisplay && windowIsActive) ? .alternateSelectedControlTextColor : FilemanTheme.current.ink
+        gitLabel.textColor = badgeColor
+        labelField.textColor = FilemanTheme.current.ink
         needsDisplay = true
     }
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
+        guard isSelectedForDisplay || (hovered && windowIsActive) else { return }
+        let theme = FilemanTheme.current
+        let color = paneActive && windowIsActive ? theme.accent : theme.secondary
+        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 4, dy: 3),
+                                 xRadius: theme.radius + 2, yRadius: theme.radius + 2)
+        color.withAlphaComponent(isSelectedForDisplay ? 0.12 : 0.055).setFill()
+        shape.fill()
         if isSelectedForDisplay {
-            if FilemanTheme.current.themed {
-                FilemanTheme.current.drawSelection(bounds.insetBy(dx: 4, dy: 4), active: windowIsActive)
-                return
-            }
-            let fill = windowIsActive ? NSColor.selectedContentBackgroundColor : NSColor.unemphasizedSelectedContentBackgroundColor
-            fill.setFill()
-            NSBezierPath(roundedRect: bounds.insetBy(dx: 4, dy: 4), xRadius: 10, yRadius: 10).fill()
+            color.setStroke()
+            shape.lineWidth = paneActive && windowIsActive ? 1.5 : 1
+            shape.stroke()
         }
     }
 }

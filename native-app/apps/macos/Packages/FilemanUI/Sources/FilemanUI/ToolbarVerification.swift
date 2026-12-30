@@ -16,6 +16,22 @@ extension LiveWorkspaceVerification {
               let refresh = item("refreshFolder"), let create = item("createItem") as? NSMenuToolbarItem,
               let more = item("folderActions") as? NSMenuToolbarItem,
               let sort = item("sortMenu") as? NSMenuToolbarItem else { throw Failure("Folder toolbar items") }
+        guard let searchItem = item("search") as? NSSearchToolbarItem,
+              let leftPane = workspace.pane(for: left), let rightPane = workspace.pane(for: right),
+              let first = workspace.activeTab.pairedFolders,
+              let leftHeader = previewPart(leftPane.view, FolderHeaderView.self),
+              let rightHeader = previewPart(rightPane.view, FolderHeaderView.self),
+              leftHeader.focused, !rightHeader.focused,
+              first.side == .left, first.title == left.displayTitle() + " / " + right.displayTitle(),
+              searchItem.searchField.placeholderAttributedString?.string.contains(left.displayTitle()) == true else {
+            throw Failure("Initial dual-pane scope")
+        }
+        let font = NSFont.systemFont(ofSize: 12)
+        for name in ["压缩包预览.html", "界面设计规范.md", String(repeating: "资料", count: 20) + ".mov"] {
+            let value = FileGridItemView.displayName(name, width: 84, font: font)
+            guard value.hasSuffix("." + (name as NSString).pathExtension),
+                  value.split(separator: "\n").count <= 2 else { throw Failure("Grid filename " + value) }
+        }
         let board = NSPasteboard.withUniqueName()
         let previous = workspace.clipboard
         workspace.clipboard = SystemPasteboardService(pasteboard: board)
@@ -43,6 +59,10 @@ extension LiveWorkspaceVerification {
         try perform(.copyFolder, in: more.menu)
         guard workspace.clipboard.string() == left.path, left.selectedRows.count == 1 else { throw Failure("Left path") }
         workspace.switchActivePane()
+        guard let second = workspace.activeTab.pairedFolders, second.title == first.title, second.side == .right,
+              !leftHeader.focused, rightHeader.focused,
+              searchItem.searchField.placeholderAttributedString?.string.contains(right.displayTitle()) == true,
+              searchItem.searchField.toolTip == right.path else { throw Failure("Right pane scope") }
         try perform(.copyFolder, in: more.menu)
         guard workspace.clipboard.string() == right.path else { throw Failure("Right path") }
         for command in [FileCommand.newFolder, .newFile, .fromClipboard] {
@@ -74,6 +94,12 @@ extension LiveWorkspaceVerification {
         try await eventually("Parent folder") {
             !right.isLoading && right.path == folder.deletingLastPathComponent().path && right.primarySelection?.path == folder.path
         }
+        workspace.toggleDualPane()
+        guard workspace.activeTab.pairedFolders == nil, !leftPane.dualVisible, !leftHeader.focused,
+              searchItem.searchField.placeholderAttributedString?.string == L10n.t("native.search.placeholder") else {
+            throw Failure("Single pane focus")
+        }
+        print("FILEMAN_FOCUS_PASS stable dual title, scoped search, header and single pane")
         print("FILEMAN_TOOLBAR_PASS navigation refresh create clipboard active-folder search overlay sort")
     }
 }

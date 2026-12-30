@@ -74,6 +74,9 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
     private(set) var draggedFolder: (entry: FileEntry, source: PaneState, device: String)?
     private(set) var draggedTransfer: PaneTransfer?
 
+    var dualVisible = false {
+        didSet { if oldValue != dualVisible { updateFocusAppearance() } }
+    }
     var isActivePane = false {
         didSet {
             if oldValue != isActivePane { updateFocusAppearance() }
@@ -148,7 +151,7 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
         view = root
 
         activeIndicator.translatesAutoresizingMaskIntoConstraints = false
-        activeIndicator.isActive = isActivePane
+        activeIndicator.isActive = isActivePane && dualVisible
         root.addSubview(activeIndicator)
 
         bannerView.translatesAutoresizingMaskIntoConstraints = false
@@ -230,7 +233,7 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
             scroll.contentView.drawsBackground = !theme.themed
         }
         for table in [tableView, columns.parent.table, columns.child.table] {
-            table.usesAlternatingRowBackgroundColors = !theme.themed
+            table.usesAlternatingRowBackgroundColors = false
             table.backgroundColor = theme.themed ? .clear : .textBackgroundColor
         }
         gridView.backgroundColors = theme.themed ? [.clear] : [.textBackgroundColor]
@@ -256,6 +259,7 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
             for case let item as FileGridItem in gridView.visibleItems() {
                 guard let index = gridView.indexPath(for: item)?.item, state.entries.indices.contains(index) else { continue }
                 let entry = state.displayEntry(index)
+                decorateGridItem(item, entry: entry)
                 item.configure(entry: entry, provider: iconProvider, iconSize: gridIconSize,
                                thumbnail: delegate?.mediaThumbnails.request(entry, in: state),
                                local: state.deviceType == .local && !state.isArchive && delegate?.canPerform(.refresh) == true)
@@ -290,7 +294,7 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
         pathControl.setAccessibilityLabel(L10n.t("fileList.columns.name"))
 
         statsLabel.translatesAutoresizingMaskIntoConstraints = false
-        statsLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        statsLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
         statsLabel.textColor = .secondaryLabelColor
         statsLabel.alignment = .right
         statsLabel.lineBreakMode = .byTruncatingTail
@@ -348,7 +352,7 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
         tableView.rowSizeStyle = .custom
         tableView.rowHeight = UITuning.paneRowHeight
         tableView.intercellSpacing = NSSize(width: 0, height: 0)
-        tableView.usesAlternatingRowBackgroundColors = true
+        tableView.usesAlternatingRowBackgroundColors = false
         tableView.gridStyleMask = []
         tableView.backgroundColor = .textBackgroundColor
         tableView.selectionHighlightStyle = .regular
@@ -360,7 +364,7 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
         tableView.style = .fullWidth
         tableView.usesAutomaticRowHeights = false
         tableView.floatsGroupRows = false
-        tableView.headerView = NSTableHeaderView()
+        tableView.headerView = FolderHeaderView()
         tableView.dataSource = self
         tableView.delegate = self
         tableView.target = self
@@ -477,7 +481,7 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
         gridScrollView.automaticallyAdjustsContentInsets = false
 
         flowLayout.scrollDirection = .vertical
-        flowLayout.itemSize = NSSize(width: 112, height: 104)
+        flowLayout.itemSize = NSSize(width: 112, height: 118)
         flowLayout.minimumInteritemSpacing = 8
         flowLayout.minimumLineSpacing = 10
         flowLayout.sectionInset = NSEdgeInsets(top: 14, left: 14, bottom: 14, right: 14)
@@ -839,8 +843,10 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
         let items: [NSPathControlItem] = state.segments.enumerated().map { index, segment in
             let item = NSPathControlItem()
             let active = isActivePane && (view.window?.isKeyWindow ?? true)
-            let color = active ? FilemanTheme.current.accent : FilemanTheme.current.secondary
-            let font = NSFont.systemFont(ofSize: 11, weight: isActivePane ? .medium : .regular)
+            let current = index == state.segments.count - 1
+            let theme = FilemanTheme.current
+            let color = current ? (active ? theme.accent : theme.ink) : theme.secondary
+            let font = NSFont.systemFont(ofSize: 12, weight: current && isActivePane ? .semibold : .regular)
             item.attributedTitle = NSAttributedString(
                 string: segment.label,
                 attributes: [.font: font, .foregroundColor: color]
@@ -1074,7 +1080,7 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
             accessibility = L10n.t("app.statusBar.selectedOnly", ["selected": Format.integer(selected)])
         }
         statsLabel.stringValue = compact
-        statsLabel.textColor = isActivePane ? .secondaryLabelColor : .tertiaryLabelColor
+        statsLabel.textColor = FilemanTheme.current.secondary
         statsLabel.toolTip = accessibility
         statsLabel.setAccessibilityLabel(accessibility)
     }
@@ -1097,7 +1103,12 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
 
     private func updateFocusAppearance() {
         guard isViewLoaded else { return }
-        activeIndicator.isActive = isActivePane
+        activeIndicator.isActive = isActivePane && dualVisible
+        (tableView.headerView as? FolderHeaderView)?.focused = activeIndicator.isActive
+        BrowserMotion.fade(pathControl)
+        for case let item as FileGridItem in gridView.visibleItems() {
+            (item.view as? FileGridItemView)?.paneActive = isActivePane
+        }
         updatePathControl()
         updateStatus()
     }
@@ -1114,6 +1125,18 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
         delegate?.filePaneDidRequestFocus(self)
         syncPreview()
         delegate?.filePaneDidChangeSelection(self)
+    }
+
+    func previewOrigin(in container: NSView) -> NSPoint? {
+        guard let row = state.primaryRow else { return nil }
+        if state.viewMode == .grid {
+            guard let item = gridView.item(at: IndexPath(item: row, section: 0)) else { return nil }
+            return item.view.convert(NSPoint(x: item.view.bounds.midX, y: item.view.bounds.midY), to: container)
+        }
+        guard row < tableView.numberOfRows else { return nil }
+        let rect = tableView.rect(ofRow: row)
+        guard rect.intersects(tableView.visibleRect) else { return nil }
+        return tableView.convert(NSPoint(x: rect.minX + 24, y: rect.midY), to: container)
     }
 
     private func openSelectedEntry() {
@@ -1193,7 +1216,7 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
 
     private func applyGridMetrics() {
         let width = max(112, (gridIconSize + 44).rounded())
-        let height = (gridIconSize + 40).rounded()
+        let height = (gridIconSize + 54).rounded()
         flowLayout.itemSize = NSSize(width: width, height: height)
         flowLayout.invalidateLayout()
         for item in gridView.visibleItems() {
@@ -1338,6 +1361,16 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
         state.viewMode == .grid ? state.entries.count : 0
     }
 
+    private func decorateGridItem(_ item: FileGridItem, entry: FileEntry) {
+        guard let cell = item.view as? FileGridItemView else { return }
+        cell.paneActive = isActivePane
+        let workspace = delegate as? WorkspaceViewController
+        let favorite = entry.kind == .dir && workspace?.bootstrap.sections.contains { section in
+            section.entries.contains { $0.id.hasPrefix("pinned.") && $0.deviceId == state.deviceId && $0.path == entry.path }
+        } == true
+        cell.showFavorite(favorite)
+    }
+
     func collectionView(
         _ collectionView: NSCollectionView,
         itemForRepresentedObjectAt indexPath: IndexPath
@@ -1347,11 +1380,12 @@ final class FilePaneViewController: NSViewController, NSTableViewDataSource, NST
             return item
         }
         let entry = state.displayEntry(indexPath.item)
+        decorateGridItem(gridItem, entry: entry)
         gridItem.configure(entry: entry, provider: iconProvider, iconSize: gridIconSize,
                            thumbnail: delegate?.mediaThumbnails.request(entry, in: state),
                            local: !state.isArchive && state.deviceType == .local && delegate?.canPerform(.refresh) == true)
         if let cell = gridItem.view as? FileGridItemView { locator.highlight(cell.labelField, at: indexPath.item) }
-        gridItem.view.toolTip = state.isCollection ? entry.path : nil
+        gridItem.view.toolTip = state.isCollection ? entry.path : entry.name
         return gridItem
     }
 

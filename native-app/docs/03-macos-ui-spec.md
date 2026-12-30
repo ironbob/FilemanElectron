@@ -48,7 +48,7 @@
 ### 窗口骨架 4 条结构铁律
 1. **标准三段式 `NSSplitViewController`**：
    - **左列 Sidebar**：`NSSplitViewItem(sidebarWithViewController:)`，全高浮动 Liquid Glass 材质，`⌥⌘S` 折叠/展开。**彻底移除旧版底部 4 个全局圆钮**。设置进入标准应用菜单 `Fileman → 设置… (⌘,)`，外观默认跟随系统（可在设置切换浅/深/跟随系统），双栏开关与任务入口上移至 `NSToolbar`。
-   - **中列 Workspace**：承载当前 Tab（双栏文件窗格 / 预览 / 目录对比 / Diff / Grep / 重复文件 / Treemap）。双栏使用嵌套 `NSSplitViewController`；焦点 Pane 仅通过**极克制的 2pt 强调色顶部微指示线 + 清晰路径栏文字对比度**区分，严禁粗彩色描边。
+   - **中列 Workspace**：承载当前 Tab（双栏文件窗格 / 预览 / 目录对比 / Diff / Grep / 重复文件 / Treemap）。双栏使用嵌套 `NSSplitViewController`；双栏模式用 2 pt 顶部指示线、表头浅底和末级路径轮廓标出活动窗格。单栏隐藏指示线。
    - **右列 Inspector**：`NSSplitViewItem(inspectorWithViewController:)`，承接任务抽屉（`TaskDrawer`）与可选快捷文件检查器，获得系统原生推拉动画、玻璃分隔与宽窄记忆。
 2. **统一玻璃工具栏（`NSToolbar`，`toolbarStyle = .expanded`）**：
    - 全部使用系统标准 `NSToolbarItem`、`NSToolbarItemGroup`（列表/网格切换、排序）、`NSSearchToolbarItem`（平滑展开搜索当前目录或切换 Spotlight）与自定义玻璃胶囊 `NSToolbarItem`（展示运行中任务环形进度，点击展开/收起右侧 Inspector）。
@@ -67,6 +67,14 @@
 - 「更多操作」提供复制路径、收藏或取消收藏、终端、访达、显示隐藏文件、内联预览、空间分析、查重、文件名搜索和内容搜索。
 - 双栏模式下，目录命令始终指向激活窗格的当前路径。选中子文件夹不会改变工具栏操作的目标。右键文件或子文件夹仍沿用选中项操作。隐藏文件的显示设置在各窗格间共享。
 - 压缩包、只读位置和远程设备按能力禁用不适用的操作。打开预览或工具标签时禁用目录操作。
+
+### 浏览焦点和交互反馈
+
+- 无自定义名称的双栏标签按左右顺序同时显示两侧目录名，活动一侧加粗。搜索框提示当前目标目录，完整路径可通过工具提示查看。宽度不足 1220 pt 时「新建」折叠成带下拉箭头的按钮。
+- 当前标签使用轻量背景。列表只在活动选中行铺实色，非活动选中行保留轮廓。网格以浅底加轮廓表示选中，文件名最多两行，普通目录没有收藏标记。
+- 鼠标悬停约 90 ms，标签切换和关闭补位约 150 ms，新标签及双栏开合约 180 ms，快速查看从选中项方向展开约 200 ms。键盘选中和路径状态立即更新。
+- 目录刷新持续 300 ms 以上才显示旋转反馈。右键复制面包屑或从工具栏复制当前目录后显示约 1 秒确认，并向辅助功能发送通知。任务进度环只对连续增长的进度插值。
+- 遵循系统「减少动态效果」设置，禁用自定义过渡和旋转。减少透明度时使用不透明侧栏，插画主题继续显示各自的背景。
 
 ### ZIP 树形浏览方案
 
@@ -114,7 +122,7 @@
 | **材质与光影** | 侧边栏、浮动工具栏、QuickJump（`NSPanel`）、悬浮播控条与浮层卡片全面采用 **macOS 26 Liquid Glass（`NSGlassEffectView` / SwiftUI `.glassEffect()`）** 与滚动边缘柔化（Scroll Edge Effect）。窗口失焦（`!isKeyWindow`）必须呈现系统原生去饱和态。 |
 | **字体与数字** | 正文与控件一律使用 **SF Pro**（遵循 macOS 字阶：侧边栏 13pt、分组标题 11pt semibold、列表项 13pt、状态栏 11pt）。代码 / Hex / 哈希 / 权限位一律使用 **SF Mono**。**文件大小、日期、进度百分比、传输速率必须开启等宽数字（`monospacedDigitSystemFont` / `.monospacedDigit()`）**，严禁数字刷新时水平抖动。 |
 | **图标体系** | 1. **功能操作图标 100% 使用 SF Symbols**（光学尺寸匹配控件，支持 Symbol Effects 微动效：如设备连接脉冲、下载完成弹跳）。<br>2. **文件与文件夹图标 100% 调用系统图标**（本地用 `NSWorkspace.shared.icon(forFile:)`，远程按扩展名/`UTType` 用 `NSWorkspace.shared.icon(for:)`），缩略图通过 `QLThumbnailGenerator` 生成真实圆角带描边图标。 |
-| **间距与圆角** | 严格遵循 4pt/8pt 网格与系统 Continuous Corner Radius（Squircle）。列表行高支持紧凑（24pt）/ 标准（28pt）/ 宽松（34pt）。斑马纹仅用系统 `usesAlternatingRowBackgroundColors = true`。 |
+| **间距与圆角** | 严格遵循 4pt/8pt 网格与系统 Continuous Corner Radius（Squircle）。列表行高支持紧凑（24pt）/ 标准（28pt）/ 宽松（34pt）。交替行底色仅绘制在有内容的文件行，列表末尾留空。 |
 | **动效与反馈** | 使用系统标准弹簧/过渡曲线，尊重「减弱动态效果」（`accessibilityDisplayShouldReduceMotion`）；进度条、Toast 与弹窗遵循原生节奏，无夸张弹跳。 |
 
 ---

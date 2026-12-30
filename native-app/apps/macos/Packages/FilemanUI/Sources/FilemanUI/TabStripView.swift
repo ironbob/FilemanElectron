@@ -6,6 +6,7 @@ import SwiftUI
 struct TabDisplayItem: Equatable {
     let id: UUID
     let title: String
+    var pair: FolderPair?
 }
 
 @MainActor
@@ -13,6 +14,7 @@ final class TabChipView: NSView, NSMenuItemValidation, NSTextFieldDelegate {
     let tabID: UUID
     var isActive = false {
         didSet {
+            if oldValue != isActive { BrowserMotion.fade(self, duration: 0.15) }
             setAccessibilityValue(isActive)
             refreshAppearance()
         }
@@ -26,8 +28,21 @@ final class TabChipView: NSView, NSMenuItemValidation, NSTextFieldDelegate {
     var onCloseRight: (() -> Void)?
 
     private let titleField = NSTextField(labelWithString: "")
-    private let closeButton = NSButton(title: "", target: nil, action: nil)
+    private let closeButton = StripButton(title: "", target: nil, action: nil)
     private var hovered = false
+    var pair: FolderPair?
+
+    override func layout() {
+        super.layout()
+        updatePairLabel()
+    }
+
+    private func updatePairLabel() {
+        guard let pair, titleField.frame.width > 0 else { return }
+        let label = pair.label(width: titleField.frame.width, active: isActive,
+                               prefix: strip?.workspace?.tabs.first(where: { $0.id == tabID })?.pinned == true ? "◆ " : "")
+        if !titleField.attributedStringValue.isEqual(to: label) { titleField.attributedStringValue = label }
+    }
     private var trackingArea: NSTrackingArea?
 
     init(tabID: UUID, title: String) {
@@ -81,6 +96,16 @@ final class TabChipView: NSView, NSMenuItemValidation, NSTextFieldDelegate {
         fatalError("init(coder:) has not been implemented")
     }
 
+    func update(_ tab: TabDisplayItem, active: Bool) {
+        guard titleField.toolTip != tab.title || pair != tab.pair || isActive != active else { return }
+        pair = tab.pair
+        titleField.stringValue = tab.title
+        titleField.toolTip = tab.title
+        setAccessibilityLabel(tab.title)
+        closeButton.setAccessibilityLabel(L10n.t("native.tab.close", ["name": tab.title]))
+        isActive = active
+    }
+
     override var isFlipped: Bool { true }
 
     override func updateTrackingAreas() {
@@ -98,6 +123,7 @@ final class TabChipView: NSView, NSMenuItemValidation, NSTextFieldDelegate {
 
     override func mouseEntered(with event: NSEvent) {
         hovered = true
+        BrowserMotion.fade(self, duration: 0.09)
         refreshAppearance()
     }
 
@@ -112,6 +138,7 @@ final class TabChipView: NSView, NSMenuItemValidation, NSTextFieldDelegate {
             renameTab()
             return
         }
+        BrowserMotion.animate(self, property: "opacity", from: 0.68, to: 1, duration: 0.08)
         down = event.locationInWindow
     }
 
@@ -141,8 +168,9 @@ final class TabChipView: NSView, NSMenuItemValidation, NSTextFieldDelegate {
     @objc private func refreshAppearance() {
         titleField.font = .systemFont(ofSize: 13, weight: isActive ? .semibold : .regular)
         let theme = FilemanTheme.current
-        titleField.textColor = isActive ? (theme.themed ? .white : .labelColor) : theme.secondary
-        closeButton.contentTintColor = isActive && theme.themed ? .white : theme.secondary
+        titleField.textColor = isActive ? theme.ink : theme.secondary
+        closeButton.contentTintColor = theme.secondary
+        updatePairLabel()
         let tab = strip?.workspace?.tabs.first { $0.id == tabID }
         closeButton.isHidden = editor != nil || (!isActive && !hovered) || tab?.pinned == true ||
             (strip?.workspace?.canCloseTab != true && tab?.tool == nil)
@@ -151,22 +179,24 @@ final class TabChipView: NSView, NSMenuItemValidation, NSTextFieldDelegate {
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        let windowActive = window?.isKeyWindow ?? true
-        let fill: NSColor?
-        if isActive && FilemanTheme.current.themed {
-            FilemanTheme.current.drawSelection(bounds, active: true)
-            return
-        }
+        let theme = FilemanTheme.current
+        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.75, dy: 1.5),
+                                 xRadius: theme.radius + 2, yRadius: theme.radius + 2)
         if isActive {
-            fill = windowActive ? NSColor.controlAccentColor.withAlphaComponent(0.16) : NSColor.unemphasizedSelectedContentBackgroundColor
+            NSGraphicsContext.saveGraphicsState()
+            let shadow = NSShadow()
+            shadow.shadowBlurRadius = 2
+            shadow.shadowOffset = NSSize(width: 0, height: -1)
+            shadow.shadowColor = .black.withAlphaComponent(0.14)
+            shadow.set()
+            (theme.surface.blended(withFraction: 0.08, of: theme.accent) ?? theme.surface).setFill()
+            shape.fill()
+            NSGraphicsContext.restoreGraphicsState()
+            theme.secondary.withAlphaComponent(0.2).setStroke()
+            shape.stroke()
         } else if hovered {
-            fill = NSColor.quaternaryLabelColor.withAlphaComponent(0.35)
-        } else {
-            fill = nil
-        }
-        if let fill {
-            fill.setFill()
-            NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill()
+            theme.ink.withAlphaComponent(0.065).setFill()
+            shape.fill()
         }
     }
 
@@ -328,15 +358,16 @@ final class TabStripView: NSVisualEffectView, NSDraggingSource {
     override var mouseDownCanMoveWindow: Bool { true }
     private let scroll = NSScrollView()
     private let stack = NSStackView()
-    private let previous = NSButton()
-    private let nextPage = NSButton()
+    private let previous = StripButton()
+    private let nextPage = StripButton()
     private var tabStride: CGFloat = 0
     private var pendingReveal = false
-    private let history = NSButton()
-    private let overview = NSButton()
+    private var previousPositions: [UUID: CGFloat] = [:]
+    private let history = StripButton()
+    private let overview = StripButton()
     private var tabsPopup: NSPopover?
     private weak var tabsAnchor: NSButton?
-    private let addButton = NSButton(title: "", target: nil, action: nil)
+    private let addButton = StripButton(title: "", target: nil, action: nil)
     private let separator = NSView()
     private var chips: [TabChipView] = []
     private var currentTabs: [TabDisplayItem] = []
@@ -443,7 +474,7 @@ final class TabStripView: NSVisualEffectView, NSDraggingSource {
     @objc private func updateStripTheme() {
         let theme = FilemanTheme.current
         for button in [history, overview, addButton, previous, nextPage] {
-            button.contentTintColor = theme.themed ? theme.accent : .secondaryLabelColor
+            button.contentTintColor = theme.secondary
         }
         separator.layer?.backgroundColor = NSColor.separatorColor.cgColor
         needsDisplay = true
@@ -490,7 +521,22 @@ final class TabStripView: NSVisualEffectView, NSDraggingSource {
             if let active { active.scrollToVisible(active.bounds) }
             snapToTab()
         }
+        animateTabLayout()
         updatePagingButtons()
+    }
+
+    private func animateTabLayout() {
+        guard !previousPositions.isEmpty else { return }
+        defer { previousPositions.removeAll() }
+        for chip in chips where !chip.visibleRect.isEmpty {
+            if let previous = previousPositions[chip.tabID] {
+                BrowserMotion.animate(chip, property: "transform.translation.x", from: previous - chip.frame.minX,
+                                      to: 0, duration: 0.15)
+            } else {
+                BrowserMotion.animate(chip, property: "opacity", from: 0, to: 1, duration: 0.18)
+                BrowserMotion.animate(chip, property: "transform.scale.x", from: 0.82, to: 1, duration: 0.18)
+            }
+        }
     }
 
     @objc private func updatePagingButtons() {
@@ -518,9 +564,15 @@ final class TabStripView: NSVisualEffectView, NSDraggingSource {
         if currentTabs == tabs && chips.contains(where: { $0.isActive && $0.tabID == activeID }) { return }
         pendingReveal = true
         needsLayout = true
-        if currentTabs == tabs {
-            for chip in chips { chip.isActive = chip.tabID == activeID }
+        if currentTabs.map({ $0.id }) == tabs.map({ $0.id }) {
+            for (chip, tab) in zip(chips, tabs) {
+                chip.update(tab, active: tab.id == activeID)
+            }
+            currentTabs = tabs
             return
+        }
+        if BrowserMotion.enabled && window?.isVisible == true {
+            previousPositions = Dictionary(uniqueKeysWithValues: chips.map { ($0.tabID, $0.frame.minX) })
         }
         currentTabs = tabs
         for view in stack.arrangedSubviews {
@@ -533,6 +585,7 @@ final class TabStripView: NSVisualEffectView, NSDraggingSource {
             chip.strip = self
             chip.setAccessibilityRole(.radioButton)
             chip.setAccessibilityLabel(tab.title)
+            chip.pair = tab.pair
             chip.isActive = tab.id == activeID
             chip.onClick = { [weak self] in self?.onSelect?(tab.id) }
             chip.onClose = { [weak self] in self?.onClose?(tab.id) }

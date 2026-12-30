@@ -277,7 +277,9 @@ extension WorkspaceViewController {
                     state.selectAfterRefresh([(dir as NSString).appendingPathComponent(name)])
                 }
             }
-        case .copyFolder: board.copyString(state.path)
+        case .copyFolder:
+            board.copyString(state.path)
+            pane(for: state)?.pathControl.confirmCopy()
         case .revealFolder: NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: state.path)])
         case .terminal:
             let directory = selected.map { $0.isDirectory ? $0.path : ($0.path as NSString).deletingLastPathComponent }
@@ -701,8 +703,21 @@ extension WorkspaceViewController {
                 self.pane(for: self.activeState)?.selectEntry(at: selection)
             }
         }
+        let origin = pane(for: activeState)?.previewOrigin(in: view)
         presentOverlay(viewer, title: selected.name, subtitle: activeState.path)
         viewer.start()
+        if let origin, BrowserMotion.enabled {
+            let preview = viewer.view
+            preview.wantsLayer = true
+            preview.superview?.layoutSubtreeIfNeeded()
+            let point = preview.convert(origin, from: view)
+            let dx = point.x - preview.bounds.midX
+            let dy = (point.y - preview.bounds.midY) * (preview.isFlipped ? -1 : 1)
+            BrowserMotion.animate(preview, property: "transform.translation.x", from: dx * 0.12, to: 0, duration: 0.2)
+            BrowserMotion.animate(preview, property: "transform.translation.y", from: dy * 0.12, to: 0, duration: 0.2)
+            BrowserMotion.animate(preview, property: "transform.scale", from: 0.88, to: 1, duration: 0.2)
+            BrowserMotion.animate(preview, property: "opacity", from: 0.1, to: 1, duration: 0.14)
+        }
     }
 
     func openFilePreview(_ entry: FileEntry, device: String, packages: [String: PackagePreview] = [:],

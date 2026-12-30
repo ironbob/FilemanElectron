@@ -6,12 +6,28 @@ import AppKit
 final class ThemeSurface: NSView {
     enum Region { case sidebar, workspace, inspector }
     private let region: Region
+    private var sidebarMaterial: NSVisualEffectView?
+    private var sidebarTint: NSView?
     var inset: NSLayoutConstraint? { didSet { updateInset() } }
 
     init(_ region: Region) {
         self.region = region
         super.init(frame: .zero)
         wantsLayer = true
+        if region == .sidebar {
+            let material = NSVisualEffectView(frame: bounds)
+            material.autoresizingMask = [.width, .height]
+            material.material = .sidebar
+            material.blendingMode = .behindWindow
+            let tint = NSView(frame: material.bounds)
+            tint.autoresizingMask = [.width, .height]
+            tint.wantsLayer = true
+            material.addSubview(tint)
+            sidebarTint = tint
+            addSubview(material)
+            sidebarMaterial = material
+            refresh()
+        }
         NotificationCenter.default.addObserver(self, selector: #selector(refresh),
                                                name: .filemanAppearanceDidChange, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(refresh),
@@ -21,6 +37,10 @@ final class ThemeSurface: NSView {
     required init?(coder: NSCoder) { fatalError("no storyboard") }
 
     @objc private func refresh() {
+        let theme = FilemanTheme.current
+        sidebarTint?.layer?.backgroundColor = theme.chrome.withAlphaComponent(theme.themed ? 0.65 : 0.42).cgColor
+        sidebarMaterial?.isHidden = theme.illustrated ||
+            NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
         needsDisplay = true
         updateInset()
     }

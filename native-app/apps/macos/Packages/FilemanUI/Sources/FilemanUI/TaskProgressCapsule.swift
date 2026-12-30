@@ -4,43 +4,57 @@ import FilemanCoreFFI
 import Foundation
 
 private final class ProgressRingView: NSView {
-    var progress: Double = 0 {
-        didSet {
-            if abs(progress - oldValue) > 0.0005 { needsDisplay = true }
+    private let arc = CAShapeLayer()
+    var tint: NSColor = .controlAccentColor {
+        didSet { needsLayout = true }
+    }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        arc.fillColor = nil
+        arc.lineCap = .round
+        arc.lineWidth = 2.3
+        arc.strokeEnd = 0
+        layer?.addSublayer(arc)
+    }
+
+    required init?(coder: NSCoder) { fatalError("no storyboard") }
+
+    func update(_ value: Double, animated: Bool) {
+        let fraction = min(1, max(0, CGFloat(value)))
+        guard arc.strokeEnd != fraction else { return }
+        let previous = arc.presentation()?.strokeEnd ?? arc.strokeEnd
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        arc.strokeEnd = fraction
+        CATransaction.commit()
+        arc.removeAnimation(forKey: "progress")
+        if animated && BrowserMotion.enabled && fraction > previous {
+            let transition = CABasicAnimation(keyPath: "strokeEnd")
+            transition.fromValue = previous
+            transition.toValue = fraction
+            transition.duration = 0.15
+            arc.add(transition, forKey: "progress")
         }
     }
-    var tint: NSColor = .controlAccentColor {
-        didSet { needsDisplay = true }
+
+    override func layout() {
+        super.layout()
+        let center = NSPoint(x: bounds.midX, y: bounds.midY)
+        let path = CGMutablePath()
+        path.addArc(center: center, radius: max(0, min(bounds.width, bounds.height) / 2 - 2),
+                    startAngle: .pi / 2, endAngle: -.pi * 1.5, clockwise: true)
+        arc.frame = bounds
+        arc.path = path
+        arc.strokeColor = tint.cgColor
     }
 
-    override var isOpaque: Bool { false }
-
     override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-        let radius = min(bounds.width, bounds.height) / 2 - 2
-        guard radius > 0 else { return }
-        let center = NSPoint(x: bounds.midX, y: bounds.midY)
-
-        let track = NSBezierPath()
-        track.appendArc(withCenter: center, radius: radius, startAngle: 0, endAngle: 360)
-        track.lineWidth = 2.3
+        let track = NSBezierPath(ovalIn: bounds.insetBy(dx: 2, dy: 2))
+        track.lineWidth = arc.lineWidth
         NSColor.quaternaryLabelColor.setStroke()
         track.stroke()
-
-        let clamped = min(1, max(0, progress))
-        guard clamped > 0.001 else { return }
-        let active = NSBezierPath()
-        active.appendArc(
-            withCenter: center,
-            radius: radius,
-            startAngle: 90,
-            endAngle: 90 - CGFloat(clamped) * 360,
-            clockwise: true
-        )
-        active.lineWidth = 2.3
-        active.lineCapStyle = .round
-        tint.setStroke()
-        active.stroke()
     }
 }
 
@@ -112,9 +126,10 @@ private final class TaskProgressControl: NSControl {
         let idle = runningCount == 0
         let failed = unread > 0
         let single = runningCount == 1 && !failed
+        if ring.isHidden == single { BrowserMotion.fade(self) }
+        ring.update(progress, animated: !ring.isHidden && single)
         ring.isHidden = !single
         idleIcon.isHidden = single
-        ring.progress = progress
         idleIcon.image = NSImage(systemSymbolName: failed ? "exclamationmark.circle.fill" : "checklist",
                                  accessibilityDescription: nil)
         idleIcon.contentTintColor = failed ? .systemRed : .labelColor

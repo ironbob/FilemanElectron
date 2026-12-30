@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 import SwiftUI
 import FilemanCoreFFI
 
@@ -68,8 +69,10 @@ struct FilemanTheme {
     func drawSelection(_ rect: NSRect, active: Bool) {
         let path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
         guard active else {
-            accent.withAlphaComponent(0.18).setFill()
+            secondary.withAlphaComponent(0.13).setFill()
             path.fill()
+            secondary.withAlphaComponent(0.55).setStroke()
+            path.stroke()
             return
         }
         let stop = mode == .magic ? NSColor(srgbRed: 0.54, green: 0.27, blue: 0.68, alpha: 1) : selection
@@ -97,8 +100,6 @@ enum ThemeFile: Int, CaseIterable {
             let name = entry.name.lowercased()
             if ["电影", "剧集", "纪录片", "影片", "视频", "剪辑", "video", "movie", "film"].contains(where: name.contains) {
                 self = .movies
-            } else if ["收藏", "精选", "人像", "favorite", "star", "portrait"].contains(where: name.contains) {
-                self = .favorites
             } else if ["照片", "图片", "相册", "原盘", "photo", "image", "camera", "dcim", "picture"].contains(where: name.contains) {
                 self = .photos
             } else { self = .folder }
@@ -130,6 +131,12 @@ enum ThemeSymbol: Int, CaseIterable {
 final class ThemeAssets {
     static let shared = ThemeAssets()
     private var images: [Int: NSImage] = [:]
+    private lazy var genericFolder: NSImage = {
+        let source = NSWorkspace.shared.icon(for: .folder)
+        let image = source.copy() as? NSImage ?? source
+        image.size = NSSize(width: 128, height: 128)
+        return image
+    }()
     private var sheet: CGImage?
     private var landscape: NSImage?
 
@@ -174,6 +181,10 @@ final class ThemeAssets {
 
     func file(_ entry: FileEntry, grid: Bool = false) -> NSImage? {
         guard FilemanTheme.current.themed, let kind = ThemeFile(entry) else { return nil }
+        // The large folder tile in the atlas includes a star.
+        if grid && kind == .folder {
+            return genericFolder
+        }
         return file(kind, grid: grid)
     }
 
@@ -204,19 +215,48 @@ final class ThemeAssets {
 
 @MainActor
 final class ThemeRowView: NSTableRowView {
+    private var hovered = false
+    private var installedTracking = false
+
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        hovered = false
+        guard !installedTracking, superview is PaneTableView || superview is NSOutlineView else { return }
+        installedTracking = true
+        BrowserMotion.track(self)
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        hovered = true
+        if !isSelected { BrowserMotion.fade(self, duration: 0.09) }
+        needsDisplay = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        hovered = false
+        needsDisplay = true
+    }
+
     override func drawBackground(in dirtyRect: NSRect) {
         let theme = FilemanTheme.current
-        guard theme.themed else { return super.drawBackground(in: dirtyRect) }
-        guard let table = superview as? NSTableView, !(table is NSOutlineView),
-              table.row(for: self) % 2 == 1 else { return }
-        theme.accent.withAlphaComponent(0.055).setFill()
+        guard let table = superview as? NSTableView else { return }
+        if hovered && !isSelected && window?.isKeyWindow == true {
+            theme.accent.withAlphaComponent(0.09).setFill()
+        } else if table is NSOutlineView {
+            return
+        } else if table.usesAlternatingRowBackgroundColors {
+            return super.drawBackground(in: dirtyRect)
+        } else {
+            guard table.row(for: self) % 2 == 1 else { return }
+            theme.ink.withAlphaComponent(0.028).setFill()
+        }
         NSBezierPath(roundedRect: bounds.insetBy(dx: 4, dy: 0), xRadius: theme.radius, yRadius: theme.radius).fill()
     }
 
     override func drawSelection(in dirtyRect: NSRect) {
         let theme = FilemanTheme.current
-        guard theme.themed else { return super.drawSelection(in: dirtyRect) }
-        theme.drawSelection(bounds.insetBy(dx: 4, dy: 0), active: isEmphasized)
+        guard theme.themed || superview is PaneTableView else { return super.drawSelection(in: dirtyRect) }
+        theme.drawSelection(bounds.insetBy(dx: 4, dy: 0.5), active: isEmphasized)
     }
 }
 

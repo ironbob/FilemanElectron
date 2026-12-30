@@ -33,6 +33,9 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
     private var toolbar: NSToolbar!
     private var navGroupItem: NSToolbarItemGroup?
     private var refreshItem: NSToolbarItem?
+    private var refreshDelay: Task<Void, Never>?
+    private weak var loadingPane: PaneState?
+    private var searchWidth: NSLayoutConstraint?
     private var createItem: NSMenuToolbarItem?
     private var folderActionsItem: NSMenuToolbarItem?
     private var viewGroupItem: NSToolbarItemGroup?
@@ -78,6 +81,7 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
         readyWorkItem?.cancel()
         stopAutomaticClose()
         notices.dismissAll()
+        refreshDelay?.cancel()
         workspaceViewController.windowWillClose()
         for info in Array(workspaceViewController.infoWindows.values) { info.close() }
         quickJumpController?.closePanel()
@@ -225,20 +229,59 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
         window.backgroundColor = theme.chrome
         window.titlebarAppearsTransparent = theme.themed
         sidebarViewController.applyTheme()
-        let assets = ThemeAssets.shared
-        let icons: [(NSToolbarItemGroup?, [(ThemeSymbol, String)])] = [
-            (navGroupItem, [(.left, "chevron.left"), (.right, "chevron.right")]),
-            (viewGroupItem, [(.list, "list.bullet"), (.grid, "square.grid.2x2")])
-        ]
-        for (group, kinds) in icons {
-            for (item, pair) in zip(group?.subitems ?? [], kinds) {
-                item.image = assets.symbol(pair.0) ?? Symbol.image(pair.1, pointSize: 14)
-            }
+        // Template symbols keep normal, disabled and pressed states native across palettes.
+        updateToolbarDensity()
+    }
+
+    public func windowDidResize(_ notification: Notification) {
+        updateToolbarDensity()
+    }
+
+    private func updateToolbarDensity() {
+        guard let window else { return }
+        let wide = window.frame.width >= 1220
+        if let createItem, wide != (createItem.image == nil) {
+            createItem.title = wide ? createItem.label : ""
+            createItem.image = wide ? nil : Symbol.image("plus.circle", pointSize: 14)
         }
-        refreshItem?.image = assets.symbol(.refresh) ?? Symbol.image("arrow.clockwise", pointSize: 14)
-        sortItem?.image = assets.symbol(.sort) ?? Symbol.image("arrow.up.arrow.down", pointSize: 14)
-        dualPaneItem?.image = assets.symbol(.pane) ?? Symbol.image("rectangle.split.2x1", pointSize: 14)
-        compareItem?.image = assets.symbol(.compare) ?? Symbol.image("arrow.left.arrow.right", pointSize: 14)
+        searchItem?.preferredWidthForSearchField = wide ? 360 : 240
+        resizeSearch(focused: searchItem?.searchField.currentEditor() != nil, animate: false)
+    }
+
+    private func resizeSearch(focused: Bool, animate: Bool) {
+        guard let searchWidth, let window else { return }
+        let wide = window.frame.width >= 1220
+        let target: CGFloat = focused ? (wide ? 360 : 240) : (wide ? 264 : 192)
+        guard searchWidth.constant != target else { return }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = animate && BrowserMotion.enabled ? 0.15 : 0
+            searchWidth.animator().constant = target
+        }
+    }
+
+    private func updateRefreshMotion(_ pane: PaneState?) {
+        guard loadingPane !== pane else { return }
+        refreshDelay?.cancel()
+        loadingPane = pane
+        guard let button = refreshItem?.view as? NSButton else { return }
+        button.layer?.removeAnimation(forKey: "refresh")
+        guard let pane, BrowserMotion.enabled else { return }
+        refreshDelay = Task { @MainActor [weak pane, weak button] in
+            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+            guard let pane, pane.isLoading, BrowserMotion.enabled else { return }
+            guard let layer = button?.layer else { return }
+            let spin = CAKeyframeAnimation(keyPath: "transform")
+            let dx = layer.bounds.width * (0.5 - layer.anchorPoint.x)
+            let dy = layer.bounds.height * (0.5 - layer.anchorPoint.y)
+            spin.values = (0...12).map { index in
+                let rotation = CATransform3DRotate(CATransform3DMakeTranslation(dx, dy, 0),
+                                                   -CGFloat(index) * .pi / 6, 0, 0, 1)
+                return NSValue(caTransform3D: CATransform3DTranslate(rotation, -dx, -dy, 0))
+            }
+            spin.duration = 1
+            spin.repeatCount = .infinity
+            layer.add(spin, forKey: "refresh")
+        }
     }
 
     private func setupToolbar(on window: NSWindow) {
@@ -300,7 +343,15 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
             let item = NSToolbarItem(itemIdentifier: .refreshFolder)
             item.label = L10n.t("native.file.refresh")
             item.toolTip = item.label
-            item.image = Symbol.image("arrow.clockwise", pointSize: 14)
+            let button = StripButton(image: Symbol.image("arrow.clockwise", pointSize: 14),
+                                     target: self, action: #selector(refreshFolder))
+            button.isBordered = false
+            button.wantsLayer = true
+            button.setAccessibilityLabel(item.label)
+            button.toolTip = item.label
+            button.widthAnchor.constraint(equalToConstant: 30).isActive = true
+            button.heightAnchor.constraint(equalToConstant: 30).isActive = true
+            item.view = button
             item.target = self
             item.action = #selector(refreshFolder)
             item.autovalidates = false
@@ -319,7 +370,12 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
             menu.delegate = self
             menu.autoenablesItems = false
             item.menu = menu
-            if create { createItem = item } else { folderActionsItem = item }
+            if create {
+                createItem = item
+                updateToolbarDensity()
+            } else {
+                folderActionsItem = item
+            }
             return item
         case .viewGroup:
             return makeViewGroup()
@@ -329,7 +385,7 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
             let item = NSToolbarItem(itemIdentifier: .compareFiles)
             item.label = L10n.t("native.file.compare")
             item.toolTip = L10n.t("native.cmp.hint")
-            item.image = NSImage(systemSymbolName: "rectangle.split.2x1", accessibilityDescription: item.label)
+            item.image = Symbol.image("arrow.left.arrow.right", pointSize: 14)
             item.action = #selector(startComparison)
             item.target = self
             item.autovalidates = false
@@ -465,9 +521,14 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
         clear.target = self
         field.searchMenuTemplate = history
         field.setAccessibilityLabel(L10n.t("native.search.placeholder"))
-        item.preferredWidthForSearchField = 238
+        let width = field.widthAnchor.constraint(equalToConstant: 264)
+        width.priority = .defaultHigh
+        width.isActive = true
+        searchWidth = width
+        item.preferredWidthForSearchField = 360
         item.resignsFirstResponderWithCancel = true
         searchItem = item
+        updateToolbarDensity()
         return item
     }
 
@@ -492,6 +553,7 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
     // MARK: - Toolbar state application
 
     private func apply(toolbarState state: WorkspaceToolbarState) {
+        let dualChanged = lastToolbarState?.rightPaneVisible != state.rightPaneVisible
         lastToolbarState = state
         guard let window else { return }
         if window.title != state.title {
@@ -511,6 +573,7 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
             item.isEnabled = enabled
         }
         refreshItem?.isEnabled = browsing && !pane.isLoading && workspace.canPerform(.refresh)
+        updateRefreshMotion(browsing && pane.isLoading ? pane : nil)
         createItem?.isEnabled = browsing && (workspace.canPerform(.newFile) || workspace.canPerform(.newFolder))
         folderActionsItem?.isEnabled = browsing && !launchConfig.useMock
         if let viewGroupItem {
@@ -523,6 +586,9 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
         sortItem?.isEnabled = !state.isOverlayOpen
         compareItem?.isEnabled = workspaceViewController.canPerform(.compare)
         dualPaneItem?.isEnabled = !state.isOverlayOpen
+        if dualChanged {
+            dualPaneItem?.image = Symbol.image(state.rightPaneVisible ? "rectangle.split.2x1.fill" : "rectangle.split.2x1")
+        }
         dualPaneItem?.toolTip = L10n.t(
             state.rightPaneVisible ? "filePane.toolbar.closeDualPane" : "filePane.toolbar.openDualPane"
         )
@@ -534,7 +600,20 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
     private func syncSearchField(_ query: String) {
         guard let field = searchItem?.searchField else { return }
         let recursive = workspaceViewController.activeState.recursiveSearch && workspaceViewController.canPerform(.recursiveSearch)
-        field.placeholderString = L10n.t(recursive ? "native.search.recursiveHint" : "native.search.placeholder")
+        let pane = workspaceViewController.activeState
+        let name = pane.displayTitle()
+        let scoped = workspaceViewController.activeTab.rightPaneVisible && !workspaceViewController.hasOverlay
+        let hint = scoped ? L10n.t(recursive ? "native.search.subfolders" : "native.search.folder", ["name": name])
+            : L10n.t(recursive ? "native.search.recursiveHint" : "native.search.placeholder")
+        if field.placeholderAttributedString?.string != hint {
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.lineBreakMode = .byTruncatingMiddle
+            field.placeholderAttributedString = NSAttributedString(string: hint, attributes: [
+                .paragraphStyle: paragraph, .foregroundColor: NSColor.placeholderTextColor
+            ])
+            field.setAccessibilityLabel(hint)
+        }
+        field.toolTip = pane.path
         guard field.stringValue != query else { return }
         let isEditing = (window?.firstResponder as? NSTextView) != nil && (window?.firstResponder === field.currentEditor())
         if query.isEmpty || !isEditing {
@@ -583,6 +662,11 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
         workspaceViewController.setSearchQuery(sender.stringValue)
     }
 
+    public func windowDidUpdate(_ notification: Notification) {
+        guard let field = searchItem?.searchField else { return }
+        resizeSearch(focused: field.currentEditor() != nil, animate: true)
+    }
+
     public func controlTextDidChange(_ obj: Notification) {
         guard let field = obj.object as? NSSearchField, field === searchItem?.searchField else { return }
         workspaceViewController.setSearchQuery(field.stringValue)
@@ -590,6 +674,7 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
 
     public func controlTextDidEndEditing(_ obj: Notification) {
         guard let field = obj.object as? NSSearchField, field === searchItem?.searchField else { return }
+        resizeSearch(focused: false, animate: true)
         workspaceViewController.setSearchQuery(field.stringValue)
     }
 

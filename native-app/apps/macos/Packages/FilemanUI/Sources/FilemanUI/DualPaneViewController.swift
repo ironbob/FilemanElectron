@@ -48,8 +48,12 @@ final class DualPaneViewController: NSSplitViewController {
         guard let rightItem else { return }
         let targetCollapsed = !visible
         if rightItem.isCollapsed == targetCollapsed { return }
-        if animated {
-            rightItem.animator().isCollapsed = targetCollapsed
+        if animated && BrowserMotion.enabled {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.18
+                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                rightItem.animator().isCollapsed = targetCollapsed
+            }
         } else {
             rightItem.isCollapsed = targetCollapsed
         }

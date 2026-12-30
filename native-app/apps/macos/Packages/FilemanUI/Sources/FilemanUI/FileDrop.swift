@@ -143,6 +143,48 @@ extension WorkspaceViewController {
 final class FilePathControl: NSPathControl {
     weak var pane: FilePaneViewController?
     private var components: [NSPathControlItem] = []
+    private var hoverRect = NSRect.zero {
+        didSet { if oldValue != hoverRect { needsDisplay = true } }
+    }
+    private var installedTracking = false
+    private var feedback: Task<Void, Never>?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        hoverRect = .zero
+        if !installedTracking {
+            BrowserMotion.track(self, moves: true)
+            installedTracking = true
+        }
+    }
+
+    override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
+    override func mouseMoved(with event: NSEvent) {
+        hoverRect = component(at: convert(event.locationInWindow, from: nil))?.rect ?? .zero
+    }
+    override func mouseExited(with event: NSEvent) { hoverRect = .zero }
+
+    func confirmCopy() {
+        feedback?.cancel()
+        let message = L10n.t("native.path.copied")
+        NSAccessibility.post(element: self, notification: .announcementRequested,
+                             userInfo: [.announcement: message, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+        guard let bar = superview else { return }
+        let label = NSTextField(labelWithString: "  " + message + "  ")
+        label.font = .systemFont(ofSize: 12, weight: .medium)
+        label.textColor = FilemanTheme.current.ink
+        label.wantsLayer = true
+        label.layer?.backgroundColor = FilemanTheme.current.chrome.cgColor
+        label.layer?.cornerRadius = 6
+        label.sizeToFit()
+        label.frame = NSRect(x: frame.minX, y: frame.midY - 11, width: label.frame.width, height: 22)
+        bar.addSubview(label)
+        BrowserMotion.animate(label, property: "opacity", from: 0, to: 1, duration: 0.1)
+        feedback = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1))
+            label.removeFromSuperview()
+        }
+    }
     private var componentWidths: [CGFloat] = []
     private(set) var hiddenCount = 0
 
@@ -185,6 +227,7 @@ final class FilePathControl: NSPathControl {
             more.image = nil
             visible.insert(more, at: 0)
         }
+        hoverRect = .zero
         pathItems = visible
     }
 
@@ -201,6 +244,16 @@ final class FilePathControl: NSPathControl {
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
+        if let cell = cell as? NSPathCell, let last = cell.pathComponentCells.last,
+           pane?.dualVisible == true, pane?.isActivePane == true {
+            let rect = cell.rect(of: last, withFrame: bounds, in: self).insetBy(dx: 0.5, dy: 0.5)
+            FilemanTheme.current.accent.withAlphaComponent(0.55).setStroke()
+            NSBezierPath(roundedRect: rect, xRadius: 5, yRadius: 5).stroke()
+        }
+        if !hoverRect.isEmpty && highlight.isEmpty {
+            FilemanTheme.current.accent.withAlphaComponent(0.1).setFill()
+            NSBezierPath(roundedRect: hoverRect, xRadius: 5, yRadius: 5).fill()
+        }
         guard !highlight.isEmpty else { return }
         let shape = NSBezierPath(roundedRect: highlight.insetBy(dx: 1, dy: 1), xRadius: 4, yRadius: 4)
         FilemanTheme.current.accent.withAlphaComponent(0.16).setFill()
@@ -249,6 +302,7 @@ final class FilePathControl: NSPathControl {
         guard let path = sender.representedObject as? String else { return }
         let workspace = pane?.delegate as? WorkspaceViewController
         (workspace?.clipboard ?? SystemPasteboardService.shared).copyString(path)
+        confirmCopy()
     }
 
     private func destination(at point: NSPoint) -> (path: String, rect: NSRect)? {
