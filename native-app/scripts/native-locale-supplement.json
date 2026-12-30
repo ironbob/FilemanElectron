@@ -671,6 +671,7 @@
   "native.pane.loadFailed": { "zh-Hans": "无法载入文件夹", "en": "Unable to Load Folder" },
   "native.pane.selectHint": { "zh-Hans": "双击或按 ⌘↓ 打开", "en": "Double-click or press ⌘↓ to open" },
 
+  "native.toolbar.create": { "zh-Hans": "新建", "en": "New" },
   "native.toolbar.dualPane": { "zh-Hans": "双栏", "en": "Dual Pane" },
   "native.toolbar.tasks": { "zh-Hans": "后台任务", "en": "Background Tasks" },
   "native.tasks.active": { "zh-Hans": "进行中", "en": "Active" },

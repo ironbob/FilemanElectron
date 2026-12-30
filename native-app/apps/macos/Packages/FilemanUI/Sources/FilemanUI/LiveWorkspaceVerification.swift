@@ -114,6 +114,10 @@ public enum LiveWorkspaceVerification {
         workspace.logLibrary = LogLibrary(defaults: isolated)
         workspace.comparisonHistory = ComparisonHistory(defaults: isolated)
         defer { isolated.removePersistentDomain(forName: suite) }
+        if environment["FILEMAN_VERIFY_TOOLBAR_ONLY"] == "1" {
+            try await verifyFolderToolbar(controller)
+            return
+        }
         if environment["FILEMAN_VERIFY_FOLDER_SIZE_ONLY"] == "1" {
             try await verifyFolderSize(controller, root: root)
             return

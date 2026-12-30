@@ -31,10 +31,14 @@ public enum FileCommand: String, CaseIterable {
 
 extension WorkspaceViewController {
     func canPerform(_ command: FileCommand) -> Bool {
+        canPerform(command, inCurrentFolder: false)
+    }
+
+    func canPerform(_ command: FileCommand, inCurrentFolder: Bool) -> Bool {
         guard !launchConfig.useMock, !hasOverlay else { return false }
         let state = activeState
         let caps = state.capabilities
-        let count = state.selectedRows.count
+        let count = inCurrentFolder ? 0 : state.selectedRows.count
         let other = state.side == .left ? activeTab.right : activeTab.left
         let writable = caps.canWrite && state.loadError == nil && !state.isLoading &&
             canWrite(to: state.deviceId, path: state.path)
@@ -74,7 +78,7 @@ extension WorkspaceViewController {
             case .openFolderTab, .openSplitTab: return count == 1 && state.primarySelection?.kind == .dir
             case .archiveTree: return count == 1 && state.primarySelection?.canBrowseArchive == true
             case .open, .copyName: return count > 0
-            case .copyPath: return !state.path.isEmpty
+            case .copyPath, .copyFolder: return !state.path.isEmpty
             case .preview: return state.primarySelection != nil
             case .analyzeText, .forceHex: return state.primarySelection?.kind == .file
             default: return false
@@ -198,9 +202,17 @@ extension WorkspaceViewController {
     }
 
     func run(_ command: FileCommand) {
+        run(command, inCurrentFolder: false)
+    }
+
+    func run(_ command: FileCommand, inCurrentFolder: Bool) {
         if command == .rename && canPerform(.batchRename) { run(.batchRename); return }
-        guard canPerform(command) else { NSSound.beep(); return }
+        guard canPerform(command, inCurrentFolder: inCurrentFolder) else { NSSound.beep(); return }
         let state = activeState
+        // The toolbar targets the visible directory without clearing the user's selection.
+        lazy var selected = inCurrentFolder ? nil : state.primarySelection
+        lazy var folderPath = state.selectedRows.count == 1 && selected?.kind == .dir
+            ? selected?.path ?? state.path : state.path
         lazy var paths = state.selectedPaths
         let other = state.side == .left ? activeTab.right : activeTab.left
         let board = clipboard
@@ -268,7 +280,7 @@ extension WorkspaceViewController {
         case .copyFolder: board.copyString(state.path)
         case .revealFolder: NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: state.path)])
         case .terminal:
-            let directory = state.primarySelection.map { $0.isDirectory ? $0.path : ($0.path as NSString).deletingLastPathComponent }
+            let directory = selected.map { $0.isDirectory ? $0.path : ($0.path as NSString).deletingLastPathComponent }
             openTerminal(at: directory ?? state.path)
         case .copyPath: copySelectedPaths()
         case .copyURI: board.copyString(paths.map { URL(fileURLWithPath: $0, isDirectory: false).absoluteString }.joined(separator: "\n"))
@@ -306,25 +318,20 @@ extension WorkspaceViewController {
                            archiveLease: state.activePackagePreview)
         case .compare: beginComparison()
         case .analyzeSpace:
-            analyzeSpace(.init(deviceID: state.deviceId, path: state.primarySelection?.path ?? state.path),
+            analyzeSpace(.init(deviceID: state.deviceId, path: folderPath),
                          deviceName: state.deviceName)
         case .searchNames:
             if let live = core as? LiveFilemanCore {
-                let path = state.selectedRows.count == 1 && state.primarySelection?.kind == .dir
-                    ? state.primarySelection?.path ?? state.path : state.path
-                openTool(NameSearch(core: live, root: .init(deviceID: state.deviceId, path: path), hidden: showHidden))
+                openTool(NameSearch(core: live, root: .init(deviceID: state.deviceId, path: folderPath), hidden: showHidden))
             }
         case .searchContent:
             if let live = core as? LiveFilemanCore {
-                let path = state.selectedRows.count == 1 && state.primarySelection?.kind == .dir
-                    ? state.primarySelection?.path ?? state.path : state.path
-                openTool(ContentSearchModel(core: live, root: .init(deviceID: state.deviceId, path: path),
+                openTool(ContentSearchModel(core: live, root: .init(deviceID: state.deviceId, path: folderPath),
                                             deviceName: state.deviceName))
             }
         case .findDuplicates:
             if let live = core as? LiveFilemanCore {
-                let path = state.primarySelection?.path ?? state.path
-                let tool = DuplicateModel(core: live, root: .init(deviceID: state.deviceId, path: path),
+                let tool = DuplicateModel(core: live, root: .init(deviceID: state.deviceId, path: folderPath),
                                           deviceName: state.deviceName, taskCenter: taskCenter)
                 openTool(tool)
                 tool.start()

@@ -25841,6 +25841,23 @@
         }
       }
     },
+    "native.toolbar.create": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新建"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New"
+          }
+        }
+      }
+    },
     "native.toolbar.dualPane": {
       "extractionState": "manual",
       "localizations": {

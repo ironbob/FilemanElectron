@@ -6,6 +6,9 @@ import Foundation
 
 private extension NSToolbarItem.Identifier {
     static let navGroup = NSToolbarItem.Identifier("Fileman.navGroup")
+    static let refreshFolder = NSToolbarItem.Identifier("Fileman.refreshFolder")
+    static let createItem = NSToolbarItem.Identifier("Fileman.createItem")
+    static let folderActions = NSToolbarItem.Identifier("Fileman.folderActions")
     static let viewGroup = NSToolbarItem.Identifier("Fileman.viewGroup")
     static let sortMenu = NSToolbarItem.Identifier("Fileman.sortMenu")
     static let compareFiles = NSToolbarItem.Identifier("Fileman.compare")
@@ -29,6 +32,9 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
 
     private var toolbar: NSToolbar!
     private var navGroupItem: NSToolbarItemGroup?
+    private var refreshItem: NSToolbarItem?
+    private var createItem: NSMenuToolbarItem?
+    private var folderActionsItem: NSMenuToolbarItem?
     private var viewGroupItem: NSToolbarItemGroup?
     private var sortItem: NSMenuToolbarItem?
     private var compareItem: NSToolbarItem?
@@ -229,6 +235,7 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
                 item.image = assets.symbol(pair.0) ?? Symbol.image(pair.1, pointSize: 14)
             }
         }
+        refreshItem?.image = assets.symbol(.refresh) ?? Symbol.image("arrow.clockwise", pointSize: 14)
         sortItem?.image = assets.symbol(.sort) ?? Symbol.image("arrow.up.arrow.down", pointSize: 14)
         dualPaneItem?.image = assets.symbol(.pane) ?? Symbol.image("rectangle.split.2x1", pointSize: 14)
         compareItem?.image = assets.symbol(.compare) ?? Symbol.image("arrow.left.arrow.right", pointSize: 14)
@@ -264,10 +271,13 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
             .toggleSidebar,
             .sidebarTrackingSeparator,
             .navGroup,
+            .refreshFolder,
+            .createItem,
             .viewGroup,
             .sortMenu,
             .dualPane,
             .compareFiles,
+            .folderActions,
             .flexibleSpace,
             .search,
             .taskCapsule
@@ -286,6 +296,31 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
         switch itemIdentifier {
         case .navGroup:
             return makeNavigationGroup()
+        case .refreshFolder:
+            let item = NSToolbarItem(itemIdentifier: .refreshFolder)
+            item.label = L10n.t("native.file.refresh")
+            item.toolTip = item.label
+            item.image = Symbol.image("arrow.clockwise", pointSize: 14)
+            item.target = self
+            item.action = #selector(refreshFolder)
+            item.autovalidates = false
+            refreshItem = item
+            return item
+        case .createItem, .folderActions:
+            let create = itemIdentifier == .createItem
+            let item = NSMenuToolbarItem(itemIdentifier: itemIdentifier)
+            item.label = L10n.t(create ? "native.toolbar.create" : "filePane.toolbar.moreActions")
+            item.toolTip = item.label
+            item.image = Symbol.image(create ? "plus.circle" : "ellipsis.circle", pointSize: 15)
+            item.showsIndicator = create
+            item.autovalidates = false
+            let menu = NSMenu(title: item.label)
+            menu.identifier = .init(itemIdentifier.rawValue)
+            menu.delegate = self
+            menu.autoenablesItems = false
+            item.menu = menu
+            if create { createItem = item } else { folderActionsItem = item }
+            return item
         case .viewGroup:
             return makeViewGroup()
         case .sortMenu:
@@ -315,14 +350,16 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
     private func makeNavigationGroup() -> NSToolbarItemGroup {
         let backTitle = L10n.t("filePane.toolbar.goBack")
         let forwardTitle = L10n.t("filePane.toolbar.goForward")
+        let upTitle = L10n.t("filePane.toolbar.goUp")
         let group = NSToolbarItemGroup(
             itemIdentifier: .navGroup,
             images: [
                 Symbol.image("chevron.left", pointSize: 14, weight: .medium, description: backTitle),
-                Symbol.image("chevron.right", pointSize: 14, weight: .medium, description: forwardTitle)
+                Symbol.image("chevron.right", pointSize: 14, weight: .medium, description: forwardTitle),
+                Symbol.image("arrow.up", pointSize: 14, weight: .medium, description: upTitle)
             ],
             selectionMode: .momentary,
-            labels: [backTitle, forwardTitle],
+            labels: [backTitle, forwardTitle, upTitle],
             target: self,
             action: #selector(navigationGroupAction(_:))
         )
@@ -331,10 +368,9 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
         group.controlRepresentation = .expanded
         group.isNavigational = true
         group.selectedIndex = -1
-        group.toolTip = "\(backTitle) / \(forwardTitle)"
-        if group.subitems.count >= 2 {
-            group.subitems[0].toolTip = backTitle
-            group.subitems[1].toolTip = forwardTitle
+        group.autovalidates = false
+        for (item, label) in zip(group.subitems, [backTitle, forwardTitle, upTitle]) {
+            item.toolTip = label
         }
         navGroupItem = group
         return group
@@ -465,13 +501,18 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
             window.subtitle = state.subtitle
         }
 
-        if let navGroupItem {
-            if navGroupItem.subitems.count >= 2 {
-                navGroupItem.subitems[0].isEnabled = state.canGoBack
-                navGroupItem.subitems[1].isEnabled = state.canGoForward
-            }
-            navGroupItem.isEnabled = state.canGoBack || state.canGoForward
+        let workspace = workspaceViewController
+        let pane = workspace.activeState
+        let browsing = !state.isOverlayOpen && !pane.path.isEmpty
+        let canGoUp = browsing && (pane.segments.count > 1 || pane.packagePreviews[pane.path] != nil)
+        let navigation = [state.canGoBack, state.canGoForward, canGoUp]
+        navGroupItem?.isEnabled = navigation.contains(true)
+        for (item, enabled) in zip(navGroupItem?.subitems ?? [], navigation) {
+            item.isEnabled = enabled
         }
+        refreshItem?.isEnabled = browsing && !pane.isLoading && workspace.canPerform(.refresh)
+        createItem?.isEnabled = browsing && (workspace.canPerform(.newFile) || workspace.canPerform(.newFolder))
+        folderActionsItem?.isEnabled = browsing && !launchConfig.useMock
         if let viewGroupItem {
             let index = state.viewMode == .columns ? 2 : (state.viewMode == .grid ? 1 : 0)
             if viewGroupItem.selectedIndex != index {
@@ -554,7 +595,60 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
 
     // MARK: - Sort menu
 
+    private func updateFolderMenu(_ menu: NSMenu, create: Bool) {
+        let workspace = workspaceViewController
+        let groups: [[(FileCommand, String)]] = create ? [
+            [(.newFolder, "folder.badge.plus"), (.newFile, "doc.badge.plus"), (.fromClipboard, "doc.on.clipboard")]
+        ] : [
+            [(.copyFolder, "doc.on.doc"), (.favorite, workspace.isFavorite ? "star.fill" : "star")],
+            [(.terminal, "terminal"), (.revealFolder, "finder")],
+            [(.hidden, "eye"), (.inlinePreview, "sidebar.right")],
+            [(.analyzeSpace, "chart.pie"), (.findDuplicates, "square.on.square"),
+             (.searchNames, "doc.text.magnifyingglass"), (.searchContent, "text.magnifyingglass")]
+        ]
+        menu.removeAllItems()
+        for group in groups {
+            if !menu.items.isEmpty { menu.addItem(.separator()) }
+            for (command, symbol) in group {
+                let item = command.item()
+                item.target = self
+                item.action = #selector(runFolderAction(_:))
+                item.image = Symbol.image(symbol, pointSize: 14)
+                item.isEnabled = !workspace.hasOverlay && workspace.canPerform(command, inCurrentFolder: true)
+                switch command {
+                case .favorite where workspace.isFavorite: item.title = L10n.t("native.file.unpin")
+                case .hidden: item.state = workspace.showHidden ? .on : .off
+                case .inlinePreview: item.state = workspace.activeState.inlinePreview ? .on : .off
+                case .fromClipboard where item.isEnabled:
+                    item.title = L10n.t(workspace.clipboard.containsImage ? "filePane.toolbar.newFromClipboardImage" :
+                                         "filePane.toolbar.newFromClipboardText")
+                default: break
+                }
+                menu.addItem(item)
+            }
+        }
+    }
+
+    @objc private func refreshFolder() {
+        guard !workspaceViewController.hasOverlay, !workspaceViewController.activeState.isLoading else { return }
+        workspaceViewController.run(.refresh)
+    }
+
+    @objc private func runFolderAction(_ sender: NSMenuItem) {
+        guard !workspaceViewController.hasOverlay, let raw = sender.representedObject as? String,
+              let command = FileCommand(rawValue: raw) else { return }
+        workspaceViewController.run(command, inCurrentFolder: true)
+    }
+
     public func menuNeedsUpdate(_ menu: NSMenu) {
+        if menu.identifier?.rawValue == NSToolbarItem.Identifier.createItem.rawValue {
+            updateFolderMenu(menu, create: true)
+            return
+        }
+        if menu.identifier?.rawValue == NSToolbarItem.Identifier.folderActions.rawValue {
+            updateFolderMenu(menu, create: false)
+            return
+        }
         guard let state = lastToolbarState else { return }
         menu.removeAllItems()
         let fields: [(SortSpec.Field, String, String)] = [
@@ -638,6 +732,7 @@ public final class MainWindowController: NSWindowController, NSToolbarDelegate, 
         switch sender.selectedIndex {
         case 0: workspaceViewController.goBack()
         case 1: workspaceViewController.goForward()
+        case 2: workspaceViewController.goToParent()
         default: break
         }
         sender.selectedIndex = -1
